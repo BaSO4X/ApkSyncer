@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      关键：miuix-glass 传递依赖的 miuix-blur-android 自己声明了 minSdk 33，
+      本项目 minSdk 24，AGP 会因此拒绝合并 manifest。
+      这个 overrideLibrary 就是明确告诉 AGP「我知道，允许合并」。
+      在 API < 33 的设备上玻璃会退化成不透明填充，不会崩。
+    -->
+    <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />
 
     <application
         android:allowBackup="true"
