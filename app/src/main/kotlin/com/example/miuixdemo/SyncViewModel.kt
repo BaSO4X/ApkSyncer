@@ -159,11 +159,11 @@ class SyncViewModel : ViewModel() {
     val visibleItems: List<DiffItem>
         get() = diff?.let { ManifestDiff.apply(it.items, filter, sortOrder) } ?: emptyList()
 
-    fun setFilter(f: DiffFilter) {
+    fun applyFilter(f: DiffFilter) {
         filter = f
     }
 
-    fun setSortOrder(o: SortOrder) {
+    fun applySortOrder(o: SortOrder) {
         sortOrder = o
     }
 
@@ -286,3 +286,4 @@ class SyncViewModel : ViewModel() {
         private const val KEY_DEVICE_NAME = "device_name"
     }
 }
+
