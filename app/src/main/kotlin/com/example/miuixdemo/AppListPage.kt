@@ -1,34 +1,44 @@
 package com.example.miuixdemo
 
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
+import com.example.miuixdemo.ui.AppIcon
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.Switch
+import top.yukonga.miuix.kmp.basic.Checkbox
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 首页：已安装应用列表（对标 LibChecker 的列表观感）。
+ * 应用列表页 —— UI 完全照搬 Mishka 的 AppProxyScreen.AppItem。
  *
- * 每条显示：应用名 / 包名 / 版本，右侧一个 Switch 用来标记「忽略」——
- * 被忽略的包不参与同步对比。
+ * 每一项的结构：
+ *   Card（左右 12dp、底部 12dp 间距）
+ *     └ BasicComponent
+ *         ├ startAction: AppIcon 40dp，右边距 6dp
+ *         ├ title:   应用名
+ *         ├ summary: 包名
+ *         ├ endActions: Checkbox（不是 Switch！用 ToggleableState）
+ *         └ onClick: 整行点击也能切换
+ *
+ * 视觉上和 Mishka 的区别只有一处：它用「选中参与代理」，我们这里语义是「选中参与同步」，
+ * 所以默认全选，未选中的不参与清单对比。
  */
 @Composable
 internal fun AppListPage(
@@ -37,151 +47,90 @@ internal fun AppListPage(
 ) {
     val context = LocalContext.current
 
+    if (vm.scanning) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            InfiniteProgressIndicator()
+        }
+        return
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            top = contentPadding.calculateTopPadding() + 4.dp,
-            bottom = contentPadding.calculateBottomPadding() + 16.dp,
+            top = contentPadding.calculateTopPadding(),
         ),
     ) {
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 28.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "已安装 " + vm.apps.size + " 个",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.weight(1f),
-                )
-                if (vm.scanning) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                    )
-                }
+        // 标题：显示「已选 / 总数」，和 Mishka 的 app_list 标题一致
+        item(key = "apps_title") {
+            val selectedCount = remember(vm.apps) {
+                vm.apps.count { !it.ignored }
             }
+            SmallTitle(
+                text = "应用列表（已选 $selectedCount / 共 ${vm.apps.size}）",
+            )
         }
 
-        if (vm.apps.isEmpty() && !vm.scanning) {
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
-                    insideMargin = PaddingValues(16.dp),
-                    colors = CardDefaults.defaultColors(
-                        color = MiuixTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
-                    ),
-                ) {
-                    Text(
-                        text = "一个应用都没扫到。",
-                        style = MiuixTheme.textStyles.headline2,
-                        color = MiuixTheme.colorScheme.error,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "QUERY_ALL_PACKAGES 是普通权限，安装后自动生效、不会弹窗，所以这不是「忘了申请」。\n\n" +
-                            "如果这里一直是空的，通常是系统对这个权限做了限制。" +
-                            "请到 系统设置 → 应用 → APK 同步器，确认权限没有被关掉；" +
-                            "部分系统还需要在「特殊应用权限」里单独允许。",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = com.example.miuixdemo.permission.PackageVisibility.describe(context),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-            }
-        }
-
-        items(vm.apps, key = { it.packageName }) { app ->
-            AppRow(
-                label = app.label,
+        items(
+            items = vm.apps,
+            key = { it.packageName },
+            contentType = { "app" },
+        ) { app ->
+            AppItem(
+                appName = app.label,
                 packageName = app.packageName,
-                version = app.versionName ?: app.versionCode.toString(),
-                isSystem = app.isSystem,
-                ignored = app.ignored,
-                onToggleIgnore = { vm.toggleIgnore(context, app.packageName) },
+                isSelected = !app.ignored,
+                onToggle = { vm.toggleIgnore(context, app.packageName) },
+            )
+        }
+
+        item {
+            Spacer(
+                Modifier
+                    .height(24.dp)
+                    .navigationBarsPadding(),
             )
         }
     }
 }
 
+/**
+ * 单个应用条目 —— 与 Mishka 的 AppItem 一一对应。
+ *
+ * 注意 Card 的 padding 位置：horizontal 12dp + bottom 12dp，
+ * 这样相邻两项之间是 12dp，左右也是 12dp，视觉上和 Mishka 完全一致。
+ */
 @Composable
-private fun AppRow(
-    label: String,
+private fun AppItem(
+    appName: String,
     packageName: String,
-    version: String,
-    isSystem: Boolean,
-    ignored: Boolean,
-    onToggleIgnore: () -> Unit,
+    isSelected: Boolean,
+    onToggle: () -> Unit,
 ) {
     Card(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 3.dp),
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        colors = CardDefaults.defaultColors(
-            // 被忽略的条目变暗，一眼能看出来
-            color = if (ignored) {
-                MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.45f)
-            } else {
-                MiuixTheme.colorScheme.surfaceContainer
-            },
-        ),
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = label,
-                        style = MiuixTheme.textStyles.headline2,
-                        color = if (ignored) {
-                            MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        } else {
-                            MiuixTheme.colorScheme.onSurface
-                        },
-                    )
-                    if (isSystem) {
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "系统",
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.primary,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = packageName,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        BasicComponent(
+            title = appName,
+            summary = packageName,
+            startAction = {
+                AppIcon(
+                    packageName = packageName,
+                    modifier = Modifier.padding(end = 6.dp),
+                    size = 40.dp,
                 )
-                Text(
-                    text = "v" + version,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            },
+            endActions = {
+                Checkbox(
+                    state = if (isSelected) ToggleableState.On else ToggleableState.Off,
+                    onClick = onToggle,
                 )
-            }
-            Spacer(Modifier.width(8.dp))
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Switch(
-                    checked = ignored,
-                    onCheckedChange = { onToggleIgnore() },
-                )
-                Text(
-                    text = "忽略",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-        }
+            },
+            onClick = onToggle,
+        )
     }
 }
