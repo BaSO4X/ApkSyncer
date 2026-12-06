@@ -90,6 +90,32 @@ object RootFileOps {
     }
 
     /**
+     * 把 MiShare 里的文件拷到 App 自己能读的位置。
+     *
+     * MiShare 目录是 0770、属主是别的 App，普通读会 Permission denied，
+     * 所以必须用 root 拷出来，之后 App 就能正常 File.readText 了。
+     *
+     * @return 拷贝后的绝对路径；失败返回 null
+     */
+    fun copyToAccessible(srcPath: String, destDir: String): String? {
+        val safeSrc = srcPath.replace("'", "")
+        val safeDir = destDir.replace("'", "")
+        val fileName = safeSrc.substringAfterLast('/')
+        val destPath = "$safeDir/$fileName"
+
+        // 目标是 App 的 cacheDir，root 写进去后要改属主给 App 的 uid，否则 App 读不到
+        runRoot("mkdir -p '$safeDir'") ?: return null
+        runRoot("cp -f '$safeSrc' '$destPath'") ?: return null
+        runRoot("chmod 644 '$destPath'") ?: return null
+
+        // 拷出来的文件在 /data/data/<pkg>/cache 下，属主是 root，改回 App uid
+        val pkg = "com.example.miuixdemo"
+        runRoot("chown -R \$(stat -c '%u:%g' /data/data/$pkg/cache) '$destPath'")
+
+        return if (File(destPath).canRead()) destPath else null
+    }
+
+    /**
      * 静默安装（root）。
      *
      * 用 pm install，加 -r 覆盖安装、-d 允许降级。
