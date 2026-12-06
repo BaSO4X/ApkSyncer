@@ -7,29 +7,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.miuixdemo.data.AppList
 import com.example.miuixdemo.data.AppScanner
-import com.example.miuixdemo.data.DiffEngine
-import com.example.miuixdemo.data.DiffItem
 import com.example.miuixdemo.data.InstalledApp
-import com.example.miuixdemo.sync.SyncClient
-import com.example.miuixdemo.sync.SyncServer
-import com.example.miuixdemo.sync.localIpAddress
+import com.example.miuixdemo.sync.ApkPacker
+import com.example.miuixdemo.sync.RootFileOps
+import com.example.miuixdemo.sync.SharedFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
-
-/** 当前处于同步流程的哪一步 */
-enum class SyncStage {
-    Idle,
-    Scanning,
-    Fetching,
-    Comparing,
-    Done,
-    Error,
-}
 
 class SyncViewModel : ViewModel() {
 
@@ -40,70 +25,19 @@ class SyncViewModel : ViewModel() {
     var scanning by mutableStateOf(false)
         private set
 
-    /** 被用户标记忽略的包名，持久化在 SharedPreferences */
     private val ignoredSet = mutableSetOf<String>()
 
-    // ---------- 局域网权限（Android 17+） ----------
-    var localNetworkGranted by mutableStateOf(true)
+    // ---------- root 状态 ----------
+    var rootAvailable by mutableStateOf(false)
         private set
 
-    /** 是否需要向用户申请（权限被拒且还能弹窗） */
-    var localNetworkDenied by mutableStateOf(false)
-        private set
-
-    fun refreshPermissionState(context: Context) {
-        localNetworkGranted = com.example.miuixdemo.permission.LocalNetworkPermission.isGranted(context)
-    }
-
-    /** 申请结果回调 */
-    fun onPermissionResult(granted: Boolean) {
-        localNetworkGranted = granted
-        localNetworkDenied = !granted
-        if (!granted) {
-            errorText = "没有局域网权限，Android 17 会拦掉所有局域网连接。请点「申请权限」或去系统设置里开。"
-        } else {
-            errorText = null
+    fun checkRoot() {
+        viewModelScope.launch {
+            rootAvailable = withContext(Dispatchers.IO) { RootFileOps.hasRoot() }
         }
     }
 
-    // ---------- 服务端 ----------
-    var serverRunning by mutableStateOf(false)
-        private set
-
-    var serverIp by mutableStateOf<String?>(null)
-        private set
-
-    var serverPort by mutableStateOf(SyncServer.DEFAULT_PORT)
-        private set
-
-    private var server: SyncServer? = null
-
-    // ---------- 客户端同步 ----------
-    var targetHost by mutableStateOf("")
-    var stage by mutableStateOf(SyncStage.Idle)
-        private set
-
-    var statusText by mutableStateOf("")
-        private set
-
-    var errorText by mutableStateOf<String?>(null)
-        private set
-
-    var remoteDevice by mutableStateOf<String?>(null)
-        private set
-
-    val diffItems = mutableStateListOf<DiffItem>()
-
-    /** 已下载到本地的 APK 路径（包名 -> 文件路径） */
-    val downloaded = mutableStateListOf<Pair<String, String>>()
-
-    var progress by mutableStateOf(0f)
-        private set
-
-    private val client = SyncClient()
-
-    // ================= 扫描 =================
-
+    // ---------- 扫描本机应用 ----------
     fun refreshApps(context: Context) {
         if (scanning) return
         viewModelScope.launch {
@@ -122,11 +56,8 @@ class SyncViewModel : ViewModel() {
         }
     }
 
-    /** 切换某个包的忽略状态 */
     fun toggleIgnore(context: Context, packageName: String) {
-        if (!ignoredSet.add(packageName)) {
-            ignoredSet.remove(packageName)
-        }
+        if (!ignoredSet.add(packageName)) ignoredSet.remove(packageName)
         saveIgnored(context)
         apps = apps.map {
             if (it.packageName == packageName) it.copy(ignored = packageName in ignoredSet) else it
@@ -137,190 +68,150 @@ class SyncViewModel : ViewModel() {
 
     private fun loadIgnored(context: Context): Set<String> {
         val sp = context.getSharedPreferences(prefsName(), Context.MODE_PRIVATE)
-        val raw = sp.getStringSet("ignored", emptySet()) ?: emptySet()
-        return raw.toSet()
+        return sp.getStringSet("ignored", emptySet())?.toSet() ?: emptySet()
     }
 
     private fun saveIgnored(context: Context) {
         context.getSharedPreferences(prefsName(), Context.MODE_PRIVATE)
-            .edit()
-            .putStringSet("ignored", ignoredSet.toSet())
-            .apply()
+            .edit().putStringSet("ignored", ignoredSet.toSet()).apply()
     }
 
-    // ================= 服务端 =================
+    // ---------- 分享：打包本机独有的包 ----------
 
-    fun startServer(context: Context) {
-        if (serverRunning) return
-        // Android 17 起，没有局域网权限时 ServerSocket 会被系统静默拦截，
-        // 这里先自查一遍，给用户明确提示而不是让它"开了但连不上"。
-        if (!com.example.miuixdemo.permission.LocalNetworkPermission.isGranted(context)) {
-            refreshPermissionState(context)
-            errorText = "缺少局域网权限，先点上方「申请局域网权限」。"
-            return
-        }
-        val ip = localIpAddress(context)
-        if (ip == null) {
-            android.util.Log.e("SyncVM", "localIpAddress 返回 null，无法起服务")
-            errorText = "拿不到本机局域网 IP。请确认已连接 WiFi（不是仅蜂窝），然后重试。"
-            statusText = ""
-            return
-        }
-        android.util.Log.i("SyncVM", "准备起服务，IP=$ip, apps=${apps.size}")
-        // 快照依赖应用列表；如果还没扫过，先同步扫一次再起服务
-        if (apps.isEmpty()) {
-            viewModelScope.launch {
-                apps = AppScanner.scan(context, ignoredSet)
-                startServer(context)
-            }
-            statusText = "正在扫描应用，稍后自动开启服务 ..."
-            return
-        }
-        serverIp = ip
-        try {
-            // 关键：不能在这里 runBlocking + 实时扫描。
-            // NanoHTTPD 的 serve() 跑在自己的工作线程上，实时扫描要几百毫秒到几秒，
-            // 大机型（400+ 应用）会直接把请求拖到超时。
-            // 改成：启动时先扫描一次生成快照，之后 /manifest 只读快照。
-            val snapshot = AppList.fromApps(
-                android.os.Build.MODEL ?: "Android",
-                apps.filterNot { it.ignored },
-            ).toJson()
+    var statusText by mutableStateOf("")
+        private set
 
-            val s = SyncServer(context.applicationContext, serverPort) { snapshot }
-            s.start(10_000, false)
-            server = s
-            serverRunning = true
-            statusText = "服务已开启：http://" + ip + ":" + serverPort +
-                "（清单含 " + apps.count { !it.ignored } + " 个应用）"
-        } catch (t: Throwable) {
-            errorText = "开启服务失败：" + t.message
-            serverRunning = false
-        }
-    }
+    var errorText by mutableStateOf<String?>(null)
+        private set
 
-    fun stopServer() {
-        runCatching { server?.stop() }
-        server = null
-        serverRunning = false
-        statusText = "服务已停止"
-    }
+    var progress by mutableStateOf(0f)
+        private set
 
-    // ================= 客户端 =================
-
-    /** 拉对方清单并对比 */
-    fun syncFrom(context: Context, host: String) {
-        if (host.isBlank()) {
-            errorText = "请先填对方 IP"
-            return
-        }
-        // 用户很可能直接粘贴「192.168.1.23:8080」这种带端口的地址，
-        // 这里统一解析：去掉 http:// 前缀、拆出端口、去掉路径和空白。
-        val (cleanHost, cleanPort) = parseHostPort(host)
-        if (cleanHost.isBlank()) {
-            errorText = "IP 格式不对，示例：192.168.1.23 或 192.168.1.23:8080"
-            return
-        }
-        if (!com.example.miuixdemo.permission.LocalNetworkPermission.isGranted(context)) {
-            refreshPermissionState(context)
-            errorText = "缺少局域网权限，先点上方「申请局域网权限」。"
-            return
-        }
-        viewModelScope.launch {
-            stage = SyncStage.Fetching
-            errorText = null
-            diffItems.clear()
-            downloaded.clear()
-            progress = 0f
-            try {
-                statusText = "正在连接 " + cleanHost + ":" + cleanPort + " ..."
-                if (!client.ping(cleanHost, cleanPort)) {
-                    throw IllegalStateException("连不上对方服务，检查 IP、端口、以及对方是否已开启服务")
-                }
-
-                statusText = "正在拉取对方清单 ..."
-                val remote = client.fetchManifest(cleanHost, cleanPort)
-                remoteDevice = remote.deviceName
-
-                stage = SyncStage.Comparing
-                statusText = "正在对比 ..."
-
-                if (apps.isEmpty()) {
-                    apps = AppScanner.scan(context, ignoredSet)
-                }
-                val diff = DiffEngine.diff(apps, remote)
-                diffItems.addAll(diff)
-
-                stage = SyncStage.Done
-                statusText = "对比完成：共 " + diff.size + " 处差异"
-            } catch (t: Throwable) {
-                stage = SyncStage.Error
-                errorText = t.message ?: t.toString()
-                statusText = "同步失败"
-            }
-        }
-    }
-
-    /**
-     * 把「对方有、本机没有」的包全部下载下来。
-     */
-    fun downloadMissing(context: Context, host: String) {
-        val missing = diffItems.filter { it.kind == DiffItem.Kind.OnlyRemote }
-        if (missing.isEmpty()) {
-            statusText = "没有需要下载的包"
-            return
-        }
-        val (cleanHost, cleanPort) = parseHostPort(host)
-        viewModelScope.launch {
-            val destDir = java.io.File(context.cacheDir, "apk")
-            var ok = 0
-            missing.forEachIndexed { index, item ->
-                try {
-                    statusText = "下载 " + item.label + " (" + (index + 1) + "/" + missing.size + ")"
-                    val f = client.downloadApk(cleanHost, item.packageName, destDir, cleanPort) { read, total ->
-                        if (total > 0) {
-                            progress = ((index + read.toFloat() / total) / missing.size)
-                        }
-                    }
-                    downloaded.add(item.packageName to f.absolutePath)
-                    ok++
-                } catch (t: Throwable) {
-                    // 单个失败不影响后面的
-                    errorText = (errorText ?: "") + "\n" + item.label + ": " + t.message
-                }
-            }
-            progress = 1f
-            statusText = "下载完成：" + ok + "/" + missing.size
-        }
-    }
-
-    /**
-     * 把「本机有、对方没有」的包打成 zip 并分享。
-     */
-    fun packAndShare(context: Context) {
-        val onlyLocal = diffItems.filter { it.kind == DiffItem.Kind.OnlyLocal }
-        if (onlyLocal.isEmpty()) {
-            statusText = "没有需要分享的包"
+    /** 把指定包名的 APK 打成 zip 并调起系统分享 */
+    fun sharePackages(context: Context, packageNames: List<String>) {
+        if (packageNames.isEmpty()) {
+            statusText = "没有选中任何应用"
             return
         }
         viewModelScope.launch {
             try {
-                statusText = "正在打包 ..."
-                val paths = onlyLocal.mapNotNull { d ->
-                    apps.firstOrNull { it.packageName == d.packageName }?.apkPath
+                progress = 0f
+                statusText = "正在打包 " + packageNames.size + " 个 APK ..."
+                errorText = null
+
+                val paths = packageNames.mapNotNull { pkg ->
+                    apps.firstOrNull { it.packageName == pkg }?.apkPath
                 }
                 if (paths.isEmpty()) {
-                    throw IllegalStateException("找不到可读的 APK 文件")
+                    errorText = "找不到可读的 APK 文件"
+                    return@launch
                 }
+
                 val zip = withContext(Dispatchers.IO) {
-                    com.example.miuixdemo.sync.ApkPacker.packToZip(context, paths) { done, total ->
+                    ApkPacker.packToZip(context, paths) { done, total ->
                         progress = done.toFloat() / total
                     }
                 }
-                statusText = "打包完成：" + zip.name
-                com.example.miuixdemo.sync.ApkPacker.shareZip(context, zip)
+                progress = 1f
+                statusText = "打包完成：" + zip.name +
+                    "（" + paths.size + " 个 APK，" + formatSize(zip.length()) + "）"
+
+                ApkPacker.shareZip(context, zip)
             } catch (t: Throwable) {
                 errorText = "打包失败：" + t.message
+            }
+        }
+    }
+
+    // ---------- 接收：扫描 MiShare ----------
+
+    /** MiShare 目录（小米互传落地的位置） */
+    val miShareDir: String = "/storage/emulated/0/Download/MiShare"
+
+    /** 已发现的同步包 */
+    val receivedZips = mutableStateListOf<SharedFile>()
+
+    /** 已解出的 APK */
+    val receivedApks = mutableStateListOf<SharedFile>()
+
+    /** 扫描 MiShare，找 zip / apk */
+    fun scanMiShare() {
+        viewModelScope.launch {
+            statusText = "正在扫描 MiShare ..."
+            errorText = null
+            try {
+                val found = withContext(Dispatchers.IO) {
+                    RootFileOps.listFiles(miShareDir, listOf(".zip", ".apk"))
+                }
+                receivedZips.clear()
+                receivedZips.addAll(found.filter { it.name.endsWith(".zip", true) })
+                receivedApks.clear()
+                receivedApks.addAll(found.filter { it.name.endsWith(".apk", true) })
+
+                statusText = "MiShare 里找到 " + receivedZips.size + " 个 zip、" +
+                    receivedApks.size + " 个 apk"
+            } catch (t: Throwable) {
+                errorText = "扫描 MiShare 失败：" + t.message
+            }
+        }
+    }
+
+    /** 解压一个 zip，把里面的 apk 列出来 */
+    fun expandZip(context: Context, zip: SharedFile) {
+        viewModelScope.launch {
+            statusText = "正在解压 " + zip.name + " ..."
+            errorText = null
+            try {
+                val outDir = context.cacheDir.absolutePath + "/unzip"
+                val apkPaths = withContext(Dispatchers.IO) {
+                    RootFileOps.unzipApks(zip.path, outDir)
+                }
+                if (apkPaths.isEmpty()) {
+                    errorText = "这个 zip 里没有 apk"
+                    return@launch
+                }
+                // 直接用 root 静默安装
+                var ok = 0
+                apkPaths.forEach { p ->
+                    val (success, out) = withContext(Dispatchers.IO) {
+                        RootFileOps.installApk(p)
+                    }
+                    if (success) ok++ else android.util.Log.e("SyncVM", "安装失败 $p: $out")
+                }
+                statusText = "已安装 " + ok + "/" + apkPaths.size + " 个 APK"
+                if (ok < apkPaths.size) errorText = "部分 APK 安装失败，检查是否签名冲突或版本降级被拒"
+            } catch (t: Throwable) {
+                errorText = "解压或安装失败：" + t.message
+            }
+        }
+    }
+
+    /** 安装单个 apk */
+    fun installApk(apk: SharedFile) {
+        viewModelScope.launch {
+            statusText = "正在安装 " + apk.name + " ..."
+            val (success, out) = withContext(Dispatchers.IO) {
+                RootFileOps.installApk(apk.path)
+            }
+            if (success) {
+                statusText = "安装成功：" + apk.name
+                errorText = null
+            } else {
+                errorText = "安装失败：" + out
+            }
+        }
+    }
+
+    /** 删除 MiShare 里的文件 */
+    fun deleteShared(file: SharedFile) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { RootFileOps.delete(file.path) }
+            if (ok) {
+                receivedZips.removeAll { it.path == file.path }
+                receivedApks.removeAll { it.path == file.path }
+                statusText = "已删除：" + file.name
+            } else {
+                errorText = "删除失败：" + file.name
             }
         }
     }
@@ -329,41 +220,10 @@ class SyncViewModel : ViewModel() {
         errorText = null
     }
 
-    /**
-     * 解析用户输入的地址，容忍这些写法：
-     *   192.168.1.23
-     *   192.168.1.23:8080
-     *   http://192.168.1.23:8080
-     *   http://192.168.1.23:8080/manifest
-     *   " 192.168.1.23 "（带空格）
-     *
-     * @return host 到 port，port 缺省用 serverPort
-     */
-    private fun parseHostPort(raw: String): Pair<String, Int> {
-        var s = raw.trim()
-
-        // 去协议前缀
-        s = s.removePrefix("http://").removePrefix("https://")
-
-        // 去路径
-        s = s.substringBefore('/')
-
-        // 拆端口
-        val host: String
-        val port: Int
-        if (s.contains(':')) {
-            val idx = s.lastIndexOf(':')
-            host = s.substring(0, idx).trim()
-            port = s.substring(idx + 1).trim().toIntOrNull() ?: serverPort
-        } else {
-            host = s
-            port = serverPort
-        }
-        return host to port
-    }
-
-    override fun onCleared() {
-        stopServer()
-        super.onCleared()
+    private fun formatSize(bytes: Long): String = when {
+        bytes > 1024L * 1024 * 1024 -> "%.2f GB".format(bytes / 1024.0 / 1024 / 1024)
+        bytes > 1024L * 1024 -> "%.1f MB".format(bytes / 1024.0 / 1024)
+        bytes > 1024 -> "%.0f KB".format(bytes / 1024.0)
+        else -> "$bytes B"
     }
 }

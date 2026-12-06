@@ -7,26 +7,15 @@
 
     <!--
       应用列表权限。
-      注意：这是普通权限（normal），安装即生效，无法也无法在运行时弹窗申请。
-      Android 11+ 必须声明，否则 PackageManager 只能看到自己。
-      如果是通过侧载安装，声明后即可枚举全部应用。
+      QUERY_ALL_PACKAGES 是普通权限，安装即生效，系统不会弹窗，也无法运行时申请。
     -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
-    <!-- 基础网络 -->
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-
     <!--
-      关键：Android 17 (API 37) 起，targetSdk >= 37 的 App 默认禁止访问局域网。
-      起 HTTP server 和连对端都需要这个运行时权限（属于 NEARBY_DEVICES 组）。
-      Android 16 及以下不存在这个权限，声明了也会被忽略，所以直接声明即可。
+      不再需要网络权限：整套方案改成「系统分享 zip + MiShare 目录 + root 静默安装」，
+      完全走本地文件，没有 HTTP 服务，也没有局域网访问。
     -->
-    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
-
-    <!-- 安装同步过来的 APK -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
