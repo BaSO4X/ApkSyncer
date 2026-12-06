@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.miuixdemo.data.AppManifest
 import com.example.miuixdemo.data.AppScanner
 import com.example.miuixdemo.data.DiffFilter
+import com.example.miuixdemo.data.DiffKind
 import com.example.miuixdemo.data.DiffItem
 import com.example.miuixdemo.data.DiffResult
 import com.example.miuixdemo.data.IgnoreKind
@@ -485,6 +486,7 @@ class SyncViewModel : ViewModel() {
         private const val KEY_DEVICE_NAME = "device_name"
     }
 }
+
 
 
 
