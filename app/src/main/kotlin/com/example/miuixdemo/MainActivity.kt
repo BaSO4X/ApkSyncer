@@ -120,6 +120,7 @@ private fun SyncScreen() {
 
     LaunchedEffect(Unit) {
         vm.loadDeviceName(context)
+        vm.loadIgnoreRules(context)
         if (vm.apps.isEmpty()) vm.refreshApps(context)
     }
 
@@ -184,12 +185,19 @@ private fun SyncScreen() {
                     backdrop = topBarBackdrop,
                     style = glassStyle,
                 ) {
-                    Icon(
-                        imageVector = MiuixIcons.Share,
-                        contentDescription = "发送 APK",
-                        tint = MiuixTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(24.dp),
-                    )
+                    // 用 Box 显式居中：GlassFloatingActionButton 的 content 槽
+                    // 不做垂直居中，直接放 Icon 会偏下
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.Share,
+                            contentDescription = "发送 APK",
+                            tint = MiuixTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
                 }
             },
         ) { paddingValues ->
@@ -211,12 +219,8 @@ private fun SyncScreen() {
             ) {
                 item(key = "snapshot") {
                     SnapshotCard(
-                        exportedAtText = if (vm.lastExportAt > 0) {
-                            timeFmt.format(Date(vm.lastExportAt))
-                        } else {
-                            "尚未导出"
-                        },
-                        deviceName = vm.deviceName.ifBlank { "未命名设备" },
+                        deviceName = vm.deviceName,
+                        sourceDeviceName = vm.diff?.remoteDevice ?: "",
                         onExport = { vm.exportSnapshot(context) },
                         onScan = { vm.scanMiShare(context) },
                     )
@@ -290,18 +294,9 @@ private fun SyncScreen() {
                         val d = vm.diff
                         if (d != null) {
                             item(key = "filter") {
-                                val counts = remember(d) {
-                                    mapOf(
-                                        DiffFilter.All to d.items.size,
-                                        DiffFilter.OnlyLocal to d.items.count { it.kind == DiffKind.OnlyLocal },
-                                        DiffFilter.OnlyRemote to d.items.count { it.kind == DiffKind.OnlyRemote },
-                                        DiffFilter.LocalNewer to d.items.count { it.kind == DiffKind.LocalNewer },
-                                        DiffFilter.RemoteNewer to d.items.count { it.kind == DiffKind.RemoteNewer },
-                                    )
-                                }
                                 FilterCard(
                                     current = vm.filter,
-                                    counts = counts,
+                                    counts = vm.countsPerFilter(),
                                     onSelect = { f: DiffFilter -> vm.applyFilter(f) },
                                 )
                             }
@@ -309,17 +304,6 @@ private fun SyncScreen() {
                                 SortCard(
                                     current = vm.sortOrder,
                                     onSelect = { o: SortOrder -> vm.applySortOrder(o) },
-                                )
-                            }
-                            item(key = "diff_source") {
-                                Text(
-                                    text = "本机「${d.localDevice}」 vs 对方「${d.remoteDevice}」",
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp)
-                                        .padding(bottom = 8.dp),
                                 )
                             }
 
@@ -347,6 +331,7 @@ private fun SyncScreen() {
                                         DiffKind.LocalNewer -> "本机版本更高"
                                         DiffKind.RemoteNewer -> "对方版本更高"
                                     }
+                                    val kind = vm.ignoreKindOf(item.packageName)
                                     DiffAppCard(
                                         label = item.label,
                                         packageName = item.packageName,
@@ -356,6 +341,18 @@ private fun SyncScreen() {
                                         tagIsLocal = tagIsLocal,
                                         selected = vm.isSelected(item),
                                         onToggle = { vm.toggleSelect(item) },
+                                        ignoreKind = kind,
+                                        ignoreDevices = vm.ignoreDevicesOf(item.packageName),
+                                        remoteDeviceName = d.remoteDevice,
+                                        onIgnoreGlobal = {
+                                            vm.ignoreGlobally(context, item.packageName)
+                                        },
+                                        onIgnoreDevice = {
+                                            vm.ignoreForCurrentDevice(context, item.packageName)
+                                        },
+                                        onUnignore = {
+                                            vm.unignore(context, item.packageName)
+                                        },
                                     )
                                 }
                             }
@@ -374,6 +371,10 @@ private fun SyncScreen() {
         }
     }
 }
+
+
+
+
 
 
 

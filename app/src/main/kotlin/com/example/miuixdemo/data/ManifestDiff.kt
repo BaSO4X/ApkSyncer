@@ -51,20 +51,25 @@ data class DiffResult(
     val items: List<DiffItem>,
 )
 
-/** 列表筛选：显示哪一类 */
+/**
+ * 列表筛选：显示哪一类。
+ *
+ * 顺序按要求调整为：全部 → 本机更新 → 对方更新 → 本机独有 → 对方独有 → 忽略
+ */
 enum class DiffFilter(val label: String) {
     All("全部"),
-    OnlyLocal("本机独有"),
-    OnlyRemote("对方独有"),
     LocalNewer("本机更新"),
     RemoteNewer("对方更新"),
+    OnlyLocal("本机独有"),
+    OnlyRemote("对方独有"),
+    Ignored("忽略"),
 }
 
-/** 排序方式 */
+/** 排序方式。安装时间放第一位（最常用）。 */
 enum class SortOrder(val label: String) {
+    InstallTime("安装时间"),
     Label("名称 A-Z"),
     PackageName("包名 A-Z"),
-    InstallTime("安装时间"),
 }
 
 object ManifestDiff {
@@ -135,21 +140,37 @@ object ManifestDiff {
         )
     }
 
-    /** 按筛选条件 + 排序方式整理成最终展示列表 */
-    fun apply(items: List<DiffItem>, filter: DiffFilter, order: SortOrder): List<DiffItem> {
+    /**
+     * 按筛选条件 + 排序方式整理成最终展示列表。
+     *
+     * 「全部」和各分类都不包含被忽略的条目（忽略有自己单独的分类）。
+     */
+    fun apply(
+        items: List<DiffItem>,
+        filter: DiffFilter,
+        order: SortOrder,
+        ignoredPackages: Set<String> = emptySet(),
+    ): List<DiffItem> {
+        val visible = items.filterNot { it.packageName in ignoredPackages }
+        val ignored = items.filter { it.packageName in ignoredPackages }
+
         val filtered = when (filter) {
-            DiffFilter.All -> items
-            DiffFilter.OnlyLocal -> items.filter { it.kind == DiffKind.OnlyLocal }
-            DiffFilter.OnlyRemote -> items.filter { it.kind == DiffKind.OnlyRemote }
-            DiffFilter.LocalNewer -> items.filter { it.kind == DiffKind.LocalNewer }
-            DiffFilter.RemoteNewer -> items.filter { it.kind == DiffKind.RemoteNewer }
+            DiffFilter.All -> visible
+            DiffFilter.LocalNewer -> visible.filter { it.kind == DiffKind.LocalNewer }
+            DiffFilter.RemoteNewer -> visible.filter { it.kind == DiffKind.RemoteNewer }
+            DiffFilter.OnlyLocal -> visible.filter { it.kind == DiffKind.OnlyLocal }
+            DiffFilter.OnlyRemote -> visible.filter { it.kind == DiffKind.OnlyRemote }
+            DiffFilter.Ignored -> ignored
         }
         return when (order) {
-            SortOrder.Label -> filtered.sortedBy { it.label.lowercase() }
-            SortOrder.PackageName -> filtered.sortedBy { it.packageName.lowercase() }
             // 安装时间：新的在前
             SortOrder.InstallTime -> filtered.sortedByDescending { it.firstInstallTime }
+            SortOrder.Label -> filtered.sortedBy { it.label.lowercase() }
+            SortOrder.PackageName -> filtered.sortedBy { it.packageName.lowercase() }
         }
     }
 }
+
+
+
 

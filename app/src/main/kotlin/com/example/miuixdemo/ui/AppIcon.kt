@@ -14,6 +14,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.Alignment
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -68,6 +70,12 @@ fun AppIcon(
     }
 }
 
+/**
+ * 图标或占位。
+ *
+ * 拿不到图标时显示系统默认的应用图标（那个绿色安卓小机器人），
+ * 而不是空白方块 —— 直接问 PackageManager 要，这样能自动跟随当前 Android 版本。
+ */
 @Composable
 private fun IconOrPlaceholder(image: ImageBitmap?, size: Dp) {
     if (image != null) {
@@ -77,10 +85,39 @@ private fun IconOrPlaceholder(image: ImageBitmap?, size: Dp) {
             modifier = Modifier.size(size),
         )
     } else {
+        val context = LocalContext.current
+        // applicationInfo.icon = 0 时系统会返回默认图标
+        val fallback = remember(size) {
+            runCatching {
+                val pm = context.packageManager
+                val d = pm.getApplicationIcon(android.content.pm.ApplicationInfo().apply {
+                    icon = android.R.mipmap.sym_def_app_icon
+                })
+                d.toBitmap(
+                    width = size.value.toInt().coerceAtLeast(1),
+                    height = size.value.toInt().coerceAtLeast(1),
+                )
+            }.getOrNull()
+        }
+        val fbImage = remember(fallback) { fallback?.asImageBitmap() }
         Box(
-            modifier = Modifier
-                .size(size)
-                .squircleBackground(MiuixTheme.colorScheme.secondaryContainer, 8.dp),
-        )
+            modifier = Modifier.size(size),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (fbImage != null) {
+                Image(
+                    bitmap = fbImage,
+                    contentDescription = null,
+                    modifier = Modifier.size(size),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(size)
+                        .squircleBackground(MiuixTheme.colorScheme.secondaryContainer, 8.dp),
+                )
+            }
+        }
     }
 }
+

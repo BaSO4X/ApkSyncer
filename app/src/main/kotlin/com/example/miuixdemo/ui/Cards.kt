@@ -1,8 +1,10 @@
 package com.example.miuixdemo.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,6 +30,7 @@ import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.ui.state.ToggleableState
+import com.example.miuixdemo.data.IgnoreKind
 
 /**
  * 页面底色必须是灰的（surface = #F7F7F7），卡片是白的（surfaceContainer = White）。
@@ -95,13 +98,16 @@ fun MiuixSmallButton(
 /**
  * 顶部快照卡片。
  *
- * 左侧：快照时间戳 / 来源设备
- * 右下：导出快照 + 扫描快照
+ * 两行结构，每行左侧是标签+设备名，右侧按钮紧贴右边缘：
+ *   第一行：当前设备  <设备名>            [导出快照]
+ *   第二行：来源设备  <对方设备名>        [扫描快照]
+ *
+ * 不再显示时间戳。
  */
 @Composable
 fun SnapshotCard(
-    exportedAtText: String,
     deviceName: String,
+    sourceDeviceName: String,
     onExport: () -> Unit,
     onScan: () -> Unit,
     exporting: Boolean = false,
@@ -112,45 +118,54 @@ fun SnapshotCard(
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .padding(top = 8.dp, bottom = 8.dp),
-        insideMargin = PaddingValues(16.dp),
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         colors = CardDefaults.defaultColors(color = CardBackground),
     ) {
         Column {
-            Text(
-                text = "当前快照时间戳",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-            Text(
-                text = exportedAtText,
-                style = MiuixTheme.textStyles.title4,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "来源设备",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-            Text(
-                text = deviceName,
-                style = MiuixTheme.textStyles.title4,
-                fontWeight = FontWeight.Bold,
-            )
-
-            Spacer(Modifier.height(14.dp))
-
+            // ---- 第一行：当前设备 + 导出 ----
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "当前设备",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    Text(
+                        text = deviceName.ifBlank { "未命名设备" },
+                        style = MiuixTheme.textStyles.title4,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
                 MiuixSmallButton(
                     text = if (exporting) "导出中..." else "导出快照",
                     onClick = onExport,
                     enabled = !exporting,
                     primary = false,
                 )
-                Spacer(Modifier.width(8.dp))
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // ---- 第二行：来源设备 + 扫描 ----
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "来源设备",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    Text(
+                        text = sourceDeviceName.ifBlank { "尚未选择" },
+                        style = MiuixTheme.textStyles.title4,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
                 MiuixSmallButton(
                     text = if (scanning) "扫描中..." else "扫描快照",
                     onClick = onScan,
@@ -161,7 +176,6 @@ fun SnapshotCard(
         }
     }
 }
-
 /**
  * 应用差异条目 —— 每个应用独立一张白卡。
  *
@@ -179,6 +193,14 @@ fun DiffAppCard(
     tagIsLocal: Boolean,
     selected: Boolean,
     onToggle: () -> Unit,
+    // 忽略相关
+    ignoreKind: IgnoreKind = IgnoreKind.None,
+    ignoreDevices: List<String> = emptyList(),
+    remoteDeviceName: String? = null,
+    onIgnoreGlobal: () -> Unit = {},
+    onIgnoreDevice: () -> Unit = {},
+    onUnignore: () -> Unit = {},
+    readOnlyIgnore: Boolean = false,
 ) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Card(
@@ -188,12 +210,7 @@ fun DiffAppCard(
             .padding(bottom = 8.dp),
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         colors = CardDefaults.defaultColors(color = CardBackground),
-        onClick = {
-            haptic.performHapticFeedback(
-                androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
-            )
-            onToggle()
-        },
+        onClick = onToggle,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             AppIcon(
@@ -219,6 +236,7 @@ fun DiffAppCard(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
                 Spacer(Modifier.height(2.dp))
+                // 第一行：分类标签
                 Text(
                     text = tagText,
                     style = MiuixTheme.textStyles.footnote2,
@@ -228,17 +246,101 @@ fun DiffAppCard(
                         MiuixTheme.colorScheme.error
                     },
                 )
+                // 第二行：忽略状态
+                if (ignoreKind != IgnoreKind.None) {
+                    val desc = when (ignoreKind) {
+                        IgnoreKind.Global -> "已全局忽略（任何机型都不显示）"
+                        IgnoreKind.PerDevice -> buildString {
+                            append("已对机型忽略：")
+                            append(ignoreDevices.joinToString("、"))
+                        }
+                        IgnoreKind.None -> ""
+                    }
+                    Text(
+                        text = desc,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.error,
+                    )
+                }
             }
             Spacer(Modifier.width(8.dp))
-            // onClick = null：只显示状态，点击由外层 Card 统一处理
             Checkbox(
                 state = if (selected) ToggleableState.On else ToggleableState.Off,
                 onClick = null,
             )
         }
+
+        // 三个忽略按钮（按图片样式：前两个蓝色，最后一个红色）
+        if (!readOnlyIgnore) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                IgnoreTextButton(
+                    text = "忽略此机型",
+                    color = MiuixTheme.colorScheme.primary,
+                    enabled = remoteDeviceName != null && ignoreKind != IgnoreKind.Global,
+                    onClick = {
+                        haptic.performHapticFeedback(
+                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
+                        )
+                        onIgnoreDevice()
+                    },
+                )
+                IgnoreTextButton(
+                    text = "全部忽略",
+                    color = MiuixTheme.colorScheme.primary,
+                    enabled = ignoreKind != IgnoreKind.Global,
+                    onClick = {
+                        haptic.performHapticFeedback(
+                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
+                        )
+                        onIgnoreGlobal()
+                    },
+                )
+                IgnoreTextButton(
+                    text = "取消忽略",
+                    color = MiuixTheme.colorScheme.error,
+                    enabled = ignoreKind != IgnoreKind.None,
+                    onClick = {
+                        haptic.performHapticFeedback(
+                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
+                        )
+                        onUnignore()
+                    },
+                )
+            }
+        }
     }
 }
 
+/**
+ * 纯文字按钮，用于卡片底部的忽略操作。
+ *
+ * 用 Box + clickable 自己实现，而不是套 Button：
+ * 三个按钮并排，Button 的最小宽度和内边距会把这一行撑得很难看。
+ */
+@Composable
+private fun IgnoreTextButton(
+    text: String,
+    color: androidx.compose.ui.graphics.Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = text,
+            style = MiuixTheme.textStyles.footnote1,
+            color = if (enabled) color else MiuixTheme.colorScheme.disabledOnSurface,
+        )
+    }
+}
 /** MiShare 清单文件卡片 */
 @Composable
 fun ManifestFileCard(
@@ -403,6 +505,9 @@ private fun SelectChip(
         )
     }
 }
+
+
+
 
 
 

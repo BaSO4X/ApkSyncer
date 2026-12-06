@@ -11,6 +11,8 @@ import com.example.miuixdemo.data.AppScanner
 import com.example.miuixdemo.data.DiffFilter
 import com.example.miuixdemo.data.DiffItem
 import com.example.miuixdemo.data.DiffResult
+import com.example.miuixdemo.data.IgnoreKind
+import com.example.miuixdemo.data.IgnoreStore
 import com.example.miuixdemo.data.InstalledApp
 import com.example.miuixdemo.data.ManifestDiff
 import com.example.miuixdemo.data.ManifestFile
@@ -155,9 +157,89 @@ class SyncViewModel : ViewModel() {
     var selectedManifest by mutableStateOf<SharedFile?>(null)
         private set
 
-    /** 按筛选+排序整理后的展示列表 */
+    /** 加载忽略规则（App 启动 / 对比时都调一次） */
+    fun loadIgnoreRules(context: Context) {
+        IgnoreStore.load(context)
+        ignoreVersion += 1  // 触发重组
+    }
+
+    /** 改一下这个值就能让依赖忽略状态的列表重新计算 */
+    var ignoreVersion by mutableStateOf(0)
+        private set
+
+    /** 当前对比的对方机型，用于「仅对此机型忽略」 */
+    val currentRemoteDevice: String?
+        get() = diff?.remoteDevice
+
+    /** 按筛选+排序整理后的展示列表（已排除被忽略的） */
     val visibleItems: List<DiffItem>
-        get() = diff?.let { ManifestDiff.apply(it.items, filter, sortOrder) } ?: emptyList()
+        get() {
+            ignoreVersion  // 读一下，建立依赖
+            val d = diff ?: return emptyList()
+            return ManifestDiff.apply(
+                items = d.items,
+                filter = filter,
+                order = sortOrder,
+                ignoredPackages = IgnoreStore.allIgnoredPackages(),
+            )
+        }
+
+    /** 各类计数（用于筛选胶囊） */
+    fun countsPerFilter(): Map<DiffFilter, Int> {
+        ignoreVersion
+        val d = diff ?: return emptyMap()
+        val ignoredSet = IgnoreStore.allIgnoredPackages()
+        val visible = d.items.filterNot { it.packageName in ignoredSet }
+        val ignored = d.items.filter { it.packageName in ignoredSet }
+        return mapOf(
+            DiffFilter.All to visible.size,
+            DiffFilter.LocalNewer to visible.count { it.kind == DiffKind.LocalNewer },
+            DiffFilter.RemoteNewer to visible.count { it.kind == DiffKind.RemoteNewer },
+            DiffFilter.OnlyLocal to visible.count { it.kind == DiffKind.OnlyLocal },
+            DiffFilter.OnlyRemote to visible.count { it.kind == DiffKind.OnlyRemote },
+            DiffFilter.Ignored to ignored.size,
+        )
+    }
+
+    // ---------- 忽略操作 ----------
+
+    /** 全局忽略：永远不显示 */
+    fun ignoreGlobally(context: Context, pkg: String) {
+        IgnoreStore.setGlobal(context, pkg)
+        ignoreVersion += 1
+        statusText = "已全局忽略：$pkg"
+    }
+
+    /** 仅对当前对比的机型忽略 */
+    fun ignoreForCurrentDevice(context: Context, pkg: String) {
+        val dev = currentRemoteDevice
+        if (dev == null) {
+            errorText = "还没有对比过任何机型，无法按机型忽略"
+            return
+        }
+        IgnoreStore.setPerDevice(context, pkg, dev)
+        ignoreVersion += 1
+        statusText = "已对「$dev」忽略：$pkg"
+    }
+
+    /** 取消忽略 */
+    fun unignore(context: Context, pkg: String) {
+        IgnoreStore.clear(context, pkg)
+        ignoreVersion += 1
+        statusText = "已取消忽略：$pkg"
+    }
+
+    /** 查某个包的忽略状态 */
+    fun ignoreKindOf(pkg: String): IgnoreKind {
+        ignoreVersion
+        return IgnoreStore.ignoreKindOf(pkg)
+    }
+
+    /** 某包针对的机型（用于在忽略栏里显示） */
+    fun ignoreDevicesOf(pkg: String): List<String> {
+        ignoreVersion
+        return IgnoreStore.devicesOf(pkg)
+    }
 
     // ---------- 选中状态 ----------
     // 只在「对比后」阶段有意义；切换筛选时会保留已选，全选只作用于当前可见列表
@@ -211,7 +293,8 @@ class SyncViewModel : ViewModel() {
 
     fun compareWith(context: Context, file: SharedFile) {
         viewModelScope.launch {
-            statusText = "正在读取 ${file.name} ..."
+            // 不写 statusText：读取很快，界面应保持原样直到切换完成，
+            // 否则会闪一下「正在读取」的跳变，观感很差
             errorText = null
             try {
                 val localCopy = withContext(Dispatchers.IO) {
@@ -228,11 +311,14 @@ class SyncViewModel : ViewModel() {
                 }
 
                 val result = ManifestDiff.compare(deviceName, apps, remote)
+                // 一次性把状态全部就位，让界面直接切到结果页
                 diff = result
                 selectedManifest = file
-                stage = UiStage.Compared
                 filter = DiffFilter.All
+                sortOrder = SortOrder.InstallTime
+                selectedKeys = emptySet()
                 statusText = ""
+                stage = UiStage.Compared
             } catch (t: Throwable) {
                 errorText = "对比失败：${t.message}"
             }
@@ -344,24 +430,42 @@ class SyncViewModel : ViewModel() {
      * 注意：对比前调用没有意义，之前没挡住，点了会把整个应用列表都打包，
      * 产生几十 GB 的 zip 把存储写满。现在直接拦下。
      */
+    /**
+     * 发送「当前勾选」的应用。
+     *
+     * 之前这里是拿 diff.items 里所有 OnlyLocal/LocalNewer，完全没看勾选状态，
+     * 所以不管选没选都是同一个数量。现在只发 selectedKeys 里的。
+     */
     fun shareDiffApks(context: Context) {
         val d = diff
         if (d == null) {
             errorText = "请先对比出差异，再发送 APK"
             return
         }
+        if (selectedKeys.isEmpty()) {
+            errorText = "还没有勾选任何应用。勾选后再点发送。"
+            return
+        }
+        // 只取被勾选、且方向自成"本机可发"的条目
         val pkgs = d.items
+            .filter { it.uniqueKey in selectedKeys }
             .filter {
                 it.kind == com.example.miuixdemo.data.DiffKind.OnlyLocal ||
                     it.kind == com.example.miuixdemo.data.DiffKind.LocalNewer
             }
             .map { it.packageName }
+            .distinct()
+
         if (pkgs.isEmpty()) {
-            errorText = "没有需要发送给对方的应用"
+            errorText = "勾选的应用里没有「本机独有」或「本机更新」的，无法发送"
             return
         }
         shareApkZip(context, pkgs)
     }
+
+    /** 勾选数量，供界面显示 */
+    val selectedKeysCount: Int
+        get() = selectedKeys.size
 
     fun clearError() {
         errorText = null
@@ -381,6 +485,7 @@ class SyncViewModel : ViewModel() {
         private const val KEY_DEVICE_NAME = "device_name"
     }
 }
+
 
 
 
