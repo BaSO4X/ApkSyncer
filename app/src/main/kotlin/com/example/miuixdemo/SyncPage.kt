@@ -13,12 +13,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.example.miuixdemo.data.DiffItem
+import com.example.miuixdemo.permission.LocalNetworkPermission
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -43,6 +47,21 @@ internal fun SyncPage(
 ) {
     val context = LocalContext.current
 
+    // Android 17 的局域网权限申请器
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { result ->
+        val granted = result.values.all { it } || result.isEmpty()
+        vm.onPermissionResult(
+            LocalNetworkPermission.isGranted(context) || granted,
+        )
+    }
+
+    // 进页面时刷新一次权限状态
+    LaunchedEffect(Unit) {
+        vm.refreshPermissionState(context)
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -50,6 +69,55 @@ internal fun SyncPage(
             bottom = contentPadding.calculateBottomPadding() + 16.dp,
         ),
     ) {
+        // ---------- 0. 局域网权限（Android 17 必需） ----------
+        if (LocalNetworkPermission.isRequired) {
+            item {
+                SmallTitle(text = "局域网权限")
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp),
+                    insideMargin = PaddingValues(16.dp),
+                    colors = CardDefaults.defaultColors(
+                        color = if (vm.localNetworkGranted) {
+                            MiuixTheme.colorScheme.surfaceContainer
+                        } else {
+                            MiuixTheme.colorScheme.errorContainer.copy(alpha = 0.6f)
+                        },
+                    ),
+                ) {
+                    Text(
+                        text = if (vm.localNetworkGranted) {
+                            "已获得局域网权限，可以正常同步。"
+                        } else {
+                            "Android 17 起，App 默认被禁止访问局域网。" +
+                                "没有这个权限，起服务和对端连接都会被系统拦掉。"
+                        },
+                        style = MiuixTheme.textStyles.body2,
+                        color = if (vm.localNetworkGranted) {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        } else {
+                            MiuixTheme.colorScheme.error
+                        },
+                    )
+                    if (!vm.localNetworkGranted) {
+                        Spacer(Modifier.height(12.dp))
+                        Button(
+                            onClick = {
+                                permissionLauncher.launch(
+                                    LocalNetworkPermission.permissionArray(),
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColorsPrimary(),
+                        ) {
+                            Text(text = "申请局域网权限")
+                        }
+                    }
+                }
+            }
+        }
+
         // ---------- 1. 本机服务端 ----------
         item {
             SmallTitle(text = "① 本机作为发送端")

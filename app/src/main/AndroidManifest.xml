@@ -5,16 +5,28 @@
     <!-- miuix-glass 传递依赖的 miuix-blur-android 声明 minSdk 33，本项目 minSdk 26 -->
     <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />
 
-    <!-- 枚举所有已安装应用（Android 11+ 必须声明，否则只能看到自己） -->
+    <!--
+      应用列表权限。
+      注意：这是普通权限（normal），安装即生效，无法也无法在运行时弹窗申请。
+      Android 11+ 必须声明，否则 PackageManager 只能看到自己。
+      如果是通过侧载安装，声明后即可枚举全部应用。
+    -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
-    <!-- 局域网同步：起 HTTP server + 访问对端 -->
+    <!-- 基础网络 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
-    <!-- 安装从对方同步过来的 APK（Android 8+ 需要显式授权） -->
+    <!--
+      关键：Android 17 (API 37) 起，targetSdk >= 37 的 App 默认禁止访问局域网。
+      起 HTTP server 和连对端都需要这个运行时权限（属于 NEARBY_DEVICES 组）。
+      Android 16 及以下不存在这个权限，声明了也会被忽略，所以直接声明即可。
+    -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
+    <!-- 安装同步过来的 APK -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application

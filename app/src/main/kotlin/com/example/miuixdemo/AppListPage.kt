@@ -73,10 +73,28 @@ internal fun AppListPage(
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp),
                     insideMargin = PaddingValues(16.dp),
+                    colors = CardDefaults.defaultColors(
+                        color = MiuixTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                    ),
                 ) {
                     Text(
-                        text = "还没扫描到应用。去「同步」页点刷新。",
+                        text = "一个应用都没扫到。",
+                        style = MiuixTheme.textStyles.headline2,
+                        color = MiuixTheme.colorScheme.error,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "QUERY_ALL_PACKAGES 是普通权限，安装后自动生效、不会弹窗，所以这不是「忘了申请」。\n\n" +
+                            "如果这里一直是空的，通常是系统对这个权限做了限制。" +
+                            "请到 系统设置 → 应用 → APK 同步器，确认权限没有被关掉；" +
+                            "部分系统还需要在「特殊应用权限」里单独允许。",
                         style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = com.example.miuixdemo.permission.PackageVisibility.describe(context),
+                        style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }

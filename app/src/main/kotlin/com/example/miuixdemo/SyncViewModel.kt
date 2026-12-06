@@ -43,6 +43,29 @@ class SyncViewModel : ViewModel() {
     /** 被用户标记忽略的包名，持久化在 SharedPreferences */
     private val ignoredSet = mutableSetOf<String>()
 
+    // ---------- 局域网权限（Android 17+） ----------
+    var localNetworkGranted by mutableStateOf(true)
+        private set
+
+    /** 是否需要向用户申请（权限被拒且还能弹窗） */
+    var localNetworkDenied by mutableStateOf(false)
+        private set
+
+    fun refreshPermissionState(context: Context) {
+        localNetworkGranted = com.example.miuixdemo.permission.LocalNetworkPermission.isGranted(context)
+    }
+
+    /** 申请结果回调 */
+    fun onPermissionResult(granted: Boolean) {
+        localNetworkGranted = granted
+        localNetworkDenied = !granted
+        if (!granted) {
+            errorText = "没有局域网权限，Android 17 会拦掉所有局域网连接。请点「申请权限」或去系统设置里开。"
+        } else {
+            errorText = null
+        }
+    }
+
     // ---------- 服务端 ----------
     var serverRunning by mutableStateOf(false)
         private set
@@ -129,6 +152,13 @@ class SyncViewModel : ViewModel() {
 
     fun startServer(context: Context) {
         if (serverRunning) return
+        // Android 17 起，没有局域网权限时 ServerSocket 会被系统静默拦截，
+        // 这里先自查一遍，给用户明确提示而不是让它"开了但连不上"。
+        if (!com.example.miuixdemo.permission.LocalNetworkPermission.isGranted(context)) {
+            refreshPermissionState(context)
+            errorText = "缺少局域网权限，先点上方「申请局域网权限」。"
+            return
+        }
         val ip = localIpAddress(context)
         if (ip == null) {
             errorText = "拿不到本机局域网 IP，请确认已连接 WiFi"
@@ -171,6 +201,11 @@ class SyncViewModel : ViewModel() {
     fun syncFrom(context: Context, host: String) {
         if (host.isBlank()) {
             errorText = "请先填对方 IP"
+            return
+        }
+        if (!com.example.miuixdemo.permission.LocalNetworkPermission.isGranted(context)) {
+            refreshPermissionState(context)
+            errorText = "缺少局域网权限，先点上方「申请局域网权限」。"
             return
         }
         viewModelScope.launch {
