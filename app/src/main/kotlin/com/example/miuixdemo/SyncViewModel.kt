@@ -128,7 +128,7 @@ class SyncViewModel : ViewModel() {
                     it.name.endsWith(".apk", true) || it.name.endsWith(".zip", true)
                 }
                 stage = UiStage.Scanned
-                statusText = "找到 ${manifests.size} 份清单"
+                statusText = ""
                 if (manifests.isEmpty()) {
                     errorText = "MiShare 里没有清单文件。让对方在另一台手机上「导出快照」后传过来。"
                 }
@@ -232,7 +232,7 @@ class SyncViewModel : ViewModel() {
                 selectedManifest = file
                 stage = UiStage.Compared
                 filter = DiffFilter.All
-                statusText = "对比完成：${result.items.size} 处差异"
+                statusText = ""
             } catch (t: Throwable) {
                 errorText = "对比失败：${t.message}"
             }
@@ -259,54 +259,107 @@ class SyncViewModel : ViewModel() {
                 val manifest = AppManifest.fromApps(deviceName, apps)
                 val file = withContext(Dispatchers.IO) { ManifestFile.write(context, manifest) }
                 lastExportAt = manifest.exportedAt
-                statusText = "快照已生成：${manifest.entries.size} 个应用，${formatSize(file.length())}"
-                ManifestFile.share(context, file, deviceName)
+                val shared = ManifestFile.share(context, file, deviceName)
+                statusText = if (shared) {
+                    "快照已生成：${manifest.entries.size} 个应用，${formatSize(file.length())}"
+                } else {
+                    "快照已生成但调起分享失败：${file.name}"
+                }
+                if (!shared) {
+                    errorText = "分享面板打不开，文件已保存在应用缓存：${file.absolutePath}"
+                }
             } catch (t: Throwable) {
                 errorText = "导出失败：${t.message}"
             }
         }
     }
 
-    // ================= APK 打包（保留） =================
+    // ================= APK 打包 =================
+
+    /** 正在打包，用于禁用悬浮按钮避免重复点击 */
+    var packing by mutableStateOf(false)
+        private set
 
     fun shareApkZip(context: Context, packageNames: List<String>) {
+        if (packing) return
         if (packageNames.isEmpty()) {
             errorText = "没有可发送的应用"
             return
         }
         viewModelScope.launch {
             try {
+                packing = true
                 progress = 0f
-                statusText = "正在打包 ${packageNames.size} 个 APK ..."
                 errorText = null
-                val paths = packageNames.mapNotNull { pkg ->
-                    apps.firstOrNull { it.packageName == pkg }?.apkPath
-                }
-                if (paths.isEmpty()) {
-                    errorText = "取不到 APK 路径"
-                    return@launch
-                }
-                val zip = withContext(Dispatchers.IO) {
-                    ApkPacker.packToZip(context, paths) { done, total ->
-                        progress = done.toFloat() / total
+                statusText = "正在打包 ${packageNames.size} 个应用 ..."
+
+                // 拆分包要带上全部分片，否则装不上
+                val targets = packageNames.mapNotNull { pkg ->
+                    apps.firstOrNull { it.packageName == pkg }?.let { app ->
+                        val exportable = app.allApkPaths.filter { p ->
+                            java.io.File(p).let { it.exists() && it.canRead() }
+                        }
+                        if (exportable.isEmpty()) null else pkg to exportable
                     }
                 }
-                progress = 1f
-                statusText = "打包完成：${formatSize(zip.length())}"
-                ApkPacker.shareZip(context, zip)
+                if (targets.isEmpty()) {
+                    errorText = "这些应用都读不到 APK（系统应用通常无法导出）"
+                    return@launch
+                }
+
+                val result = withContext(Dispatchers.IO) {
+                    ApkPacker.packToZip(context, targets) { done, total ->
+                        progress = if (total > 0) done.toFloat() / total else 0f
+                    }
+                }
+
+                when (result) {
+                    is ApkPacker.PackResult.Success -> {
+                        progress = 1f
+                        statusText = "打包完成：${result.apkCount} 个文件，" +
+                            "${formatSize(result.file.length())}"
+                        ApkPacker.shareZip(context, result.file)
+                    }
+
+                    is ApkPacker.PackResult.TooLarge -> {
+                        errorText = "总大小 ${formatSize(result.totalBytes)} 超过上限 " +
+                            "${formatSize(result.limitBytes)}，请少选一些应用"
+                    }
+
+                    is ApkPacker.PackResult.NothingToPack -> {
+                        errorText = "没有可读的 APK 文件"
+                    }
+                }
             } catch (t: Throwable) {
                 errorText = "打包失败：${t.message}"
+            } finally {
+                packing = false
             }
         }
     }
 
-    /** 发送当前差异里「本机独有 + 本机更新」的 APK */
+    /**
+     * 发送当前差异里「本机独有 + 本机更新」的 APK。
+     *
+     * 注意：对比前调用没有意义，之前没挡住，点了会把整个应用列表都打包，
+     * 产生几十 GB 的 zip 把存储写满。现在直接拦下。
+     */
     fun shareDiffApks(context: Context) {
-        val d = diff ?: return
+        val d = diff
+        if (d == null) {
+            errorText = "请先对比出差异，再发送 APK"
+            return
+        }
         val pkgs = d.items
-            .filter { it.kind == com.example.miuixdemo.data.DiffKind.OnlyLocal ||
-                it.kind == com.example.miuixdemo.data.DiffKind.LocalNewer }
+            .filter {
+                it.kind == com.example.miuixdemo.data.DiffKind.OnlyLocal ||
+                    it.kind == com.example.miuixdemo.data.DiffKind.LocalNewer
+            }
             .map { it.packageName }
+        if (pkgs.isEmpty()) {
+            errorText = "没有需要发送给对方的应用"
+            return
+        }
         shareApkZip(context, pkgs)
     }
 
@@ -328,5 +381,6 @@ class SyncViewModel : ViewModel() {
         private const val KEY_DEVICE_NAME = "device_name"
     }
 }
+
 
 

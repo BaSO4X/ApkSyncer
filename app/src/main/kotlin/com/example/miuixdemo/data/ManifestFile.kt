@@ -28,22 +28,34 @@ object ManifestFile {
     }
 
     /** 调起系统分享把清单发出去 */
-    fun share(context: Context, file: File, deviceName: String) {
-        val uri = FileProvider.getUriForFile(
-            context,
-            context.packageName + ".fileprovider",
-            file,
-        )
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/json"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "应用清单 - $deviceName")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    fun share(context: Context, file: File, deviceName: String): Boolean {
+        return try {
+            val uri = FileProvider.getUriForFile(
+                context,
+                context.packageName + ".fileprovider",
+                file,
+            )
+            // 用 */* 而不是 application/json：很多分享目标（互传/微信/蓝牙）
+            // 不认 application/json，会导致分享面板弹出来是空的或者根本不弹。
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "*/*"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "应用清单 - $deviceName")
+                putExtra(Intent.EXTRA_TITLE, file.name)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                // ClipData 是部分系统可靠传递 uri 权限的关键
+                clipData = android.content.ClipData.newRawUri(file.name, uri)
+            }
+            val chooser = Intent.createChooser(intent, "分享应用清单").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(chooser)
+            true
+        } catch (t: Throwable) {
+            android.util.Log.e("ManifestFile", "分享失败", t)
+            false
         }
-        val chooser = Intent.createChooser(intent, "分享应用清单").apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(chooser)
     }
 
     /** 读一个清单文件（root 拿到的路径也能直接读，因为已经解到 App 能访问的位置） */

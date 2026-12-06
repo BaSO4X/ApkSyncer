@@ -69,8 +69,14 @@ fun MiuixSmallButton(
     enabled: Boolean = true,
     primary: Boolean = true,
 ) {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Button(
-        onClick = onClick,
+        onClick = {
+            haptic.performHapticFeedback(
+                androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
+            )
+            onClick()
+        },
         enabled = enabled,
         cornerRadius = 18.dp,
         minHeight = 36.dp,
@@ -174,6 +180,7 @@ fun DiffAppCard(
     selected: Boolean,
     onToggle: () -> Unit,
 ) {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -181,7 +188,12 @@ fun DiffAppCard(
             .padding(bottom = 8.dp),
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         colors = CardDefaults.defaultColors(color = CardBackground),
-        onClick = onToggle,
+        onClick = {
+            haptic.performHapticFeedback(
+                androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
+            )
+            onToggle()
+        },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             AppIcon(
@@ -391,6 +403,7 @@ private fun SelectChip(
         )
     }
 }
+
 
 
 

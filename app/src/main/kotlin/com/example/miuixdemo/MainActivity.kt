@@ -102,6 +102,7 @@ private fun SyncScreen() {
     val context = LocalContext.current
     val vm: SyncViewModel = viewModel()
 
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
     val topBarBackdrop = rememberMiuixBlurBackdrop()
@@ -142,7 +143,12 @@ private fun SyncScreen() {
                             // 只在对比阶段显示「全选」，应用列表消失时按钮也消失
                             if (vm.stage == UiStage.Compared) {
                                 top.yukonga.miuix.kmp.glass.GlassIconButton(
-                                    onClick = { vm.toggleSelectAllVisible() },
+                                    onClick = {
+                                        haptic.performHapticFeedback(
+                                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
+                                        )
+                                        vm.toggleSelectAllVisible()
+                                    },
                                     inheritTopBarMaterial = false,
                                     backdrop = renderedBackdrop,
                                 ) {
@@ -167,7 +173,14 @@ private fun SyncScreen() {
                     modifier = Modifier
                         .padding(end = 8.dp)
                         .padding(bottom = 8.dp),
-                    onClick = { vm.shareDiffApks(context) },
+                    onClick = {
+                        if (!vm.packing) {
+                            haptic.performHapticFeedback(
+                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
+                            )
+                            vm.shareDiffApks(context)
+                        }
+                    },
                     backdrop = topBarBackdrop,
                     style = glassStyle,
                 ) {
@@ -361,6 +374,8 @@ private fun SyncScreen() {
         }
     }
 }
+
+
 
 
 

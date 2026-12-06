@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * 一条已安装应用记录。
@@ -15,19 +16,25 @@ data class InstalledApp(
     val label: String,
     val versionName: String?,
     val versionCode: Long,
-    /** APK 文件绝对路径，用于打包导出 */
+    /** base APK 路径 */
     val apkPath: String?,
+    /** 拆分包（split APK）的全部路径；非 split 应用为空 */
+    val splitApkPaths: List<String>,
     val isSystem: Boolean,
-    /** 首次安装时间（毫秒） */
     val firstInstallTime: Long,
-    /** 最后更新时间（毫秒） */
     val lastUpdateTime: Long,
-    /** 用户手动忽略 */
     val ignored: Boolean = false,
-)
+) {
+    /** 是否是 APKS（拆分安装） */
+    val isSplit: Boolean get() = splitApkPaths.isNotEmpty()
+
+    /** 所有需要打包的文件 */
+    val allApkPaths: List<String>
+        get() = listOfNotNull(apkPath) + splitApkPaths
+}
 
 /**
- * 扫描本机所有已安装应用。
+ * 扫描本机所有已安装应用，含 split APK 信息。
  */
 object AppScanner {
 
@@ -62,12 +69,19 @@ object AppScanner {
                     pi.versionCode.toLong()
                 }
 
+                // 拆分 APK：Android 的 PackageInfo.applicationInfo.splitSourceDirs
+                val splits = appInfo.splitSourceDirs
+                    ?.filterNotNull()
+                    ?.toList()
+                    ?: emptyList()
+
                 InstalledApp(
                     packageName = pkg,
                     label = label,
                     versionName = pi.versionName,
                     versionCode = versionCode,
                     apkPath = appInfo.sourceDir,
+                    splitApkPaths = splits,
                     isSystem = isSystem,
                     firstInstallTime = pi.firstInstallTime,
                     lastUpdateTime = pi.lastUpdateTime,
@@ -75,4 +89,13 @@ object AppScanner {
                 )
             }.sortedBy { it.label.lowercase() }
         }
+
+    /**
+     * 判断某个应用能否被完整导出。
+     *
+     * 系统预装的 APK 通常在 /system 下，普通 App 读不到；
+     * 拆分包则要求所有分片都可读。
+     */
+    fun canExport(app: InstalledApp): Boolean = app.allApkPaths.isNotEmpty() &&
+        app.allApkPaths.all { path -> File(path).let { it.exists() && it.canRead() } }
 }
