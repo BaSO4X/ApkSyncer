@@ -14,8 +14,7 @@ import com.example.miuixdemo.data.DiffItem
 import com.example.miuixdemo.data.InstalledApp
 import com.example.miuixdemo.sync.SyncClient
 import com.example.miuixdemo.sync.SyncServer
-import com.example.miuixdemo.sync.localIpAddress
-import kotlinx.coroutines.Dispatchers
+import com.example.miuixdemo.sync.localIpAddressimport kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -161,9 +160,12 @@ class SyncViewModel : ViewModel() {
         }
         val ip = localIpAddress(context)
         if (ip == null) {
-            errorText = "拿不到本机局域网 IP，请确认已连接 WiFi"
+            android.util.Log.e("SyncVM", "localIpAddress 返回 null，无法起服务")
+            errorText = "拿不到本机局域网 IP。请确认已连接 WiFi（不是仅蜂窝），然后重试。"
+            statusText = ""
             return
         }
+        android.util.Log.i("SyncVM", "准备起服务，IP=$ip, apps=${apps.size}")
         // 快照依赖应用列表；如果还没扫过，先同步扫一次再起服务
         if (apps.isEmpty()) {
             viewModelScope.launch {

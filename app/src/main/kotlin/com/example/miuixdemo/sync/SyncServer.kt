@@ -1,7 +1,6 @@
 package com.example.miuixdemo.sync
 
 import android.content.Context
-import android.net.wifi.WifiManager
 import fi.iki.elonen.NanoHTTPD
 import java.io.File
 
@@ -93,25 +92,4 @@ class SyncServer(
     companion object {
         const val DEFAULT_PORT = 8080
     }
-}
-
-/** 取本机在局域网里的 IPv4 地址，用于告诉用户"让对方连这个地址" */
-fun localIpAddress(context: Context): String? {
-    return runCatching {
-        @Suppress("DEPRECATION")
-        val wifi = context.applicationContext
-            .getSystemService(Context.WIFI_SERVICE) as WifiManager
-        @Suppress("DEPRECATION")
-        val ipInt = wifi.connectionInfo.ipAddress
-        if (ipInt == 0) {
-            null
-        } else {
-            listOf(
-                ipInt and 0xff,
-                ipInt shr 8 and 0xff,
-                ipInt shr 16 and 0xff,
-                ipInt shr 24 and 0xff,
-            ).joinToString(".")
-        }
-    }.getOrNull()
 }
