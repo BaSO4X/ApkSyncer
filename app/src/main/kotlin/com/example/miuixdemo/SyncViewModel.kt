@@ -214,6 +214,13 @@ class SyncViewModel : ViewModel() {
             errorText = "请先填对方 IP"
             return
         }
+        // 用户很可能直接粘贴「192.168.1.23:8080」这种带端口的地址，
+        // 这里统一解析：去掉 http:// 前缀、拆出端口、去掉路径和空白。
+        val (cleanHost, cleanPort) = parseHostPort(host)
+        if (cleanHost.isBlank()) {
+            errorText = "IP 格式不对，示例：192.168.1.23 或 192.168.1.23:8080"
+            return
+        }
         if (!com.example.miuixdemo.permission.LocalNetworkPermission.isGranted(context)) {
             refreshPermissionState(context)
             errorText = "缺少局域网权限，先点上方「申请局域网权限」。"
@@ -226,13 +233,13 @@ class SyncViewModel : ViewModel() {
             downloaded.clear()
             progress = 0f
             try {
-                statusText = "正在连接 " + host + " ..."
-                if (!client.ping(host, serverPort)) {
+                statusText = "正在连接 " + cleanHost + ":" + cleanPort + " ..."
+                if (!client.ping(cleanHost, cleanPort)) {
                     throw IllegalStateException("连不上对方服务，检查 IP、端口、以及对方是否已开启服务")
                 }
 
                 statusText = "正在拉取对方清单 ..."
-                val remote = client.fetchManifest(host, serverPort)
+                val remote = client.fetchManifest(cleanHost, cleanPort)
                 remoteDevice = remote.deviceName
 
                 stage = SyncStage.Comparing
@@ -263,13 +270,14 @@ class SyncViewModel : ViewModel() {
             statusText = "没有需要下载的包"
             return
         }
+        val (cleanHost, cleanPort) = parseHostPort(host)
         viewModelScope.launch {
             val destDir = java.io.File(context.cacheDir, "apk")
             var ok = 0
             missing.forEachIndexed { index, item ->
                 try {
                     statusText = "下载 " + item.label + " (" + (index + 1) + "/" + missing.size + ")"
-                    val f = client.downloadApk(host, item.packageName, destDir, serverPort) { read, total ->
+                    val f = client.downloadApk(cleanHost, item.packageName, destDir, cleanPort) { read, total ->
                         if (total > 0) {
                             progress = ((index + read.toFloat() / total) / missing.size)
                         }
@@ -319,6 +327,39 @@ class SyncViewModel : ViewModel() {
 
     fun clearError() {
         errorText = null
+    }
+
+    /**
+     * 解析用户输入的地址，容忍这些写法：
+     *   192.168.1.23
+     *   192.168.1.23:8080
+     *   http://192.168.1.23:8080
+     *   http://192.168.1.23:8080/manifest
+     *   " 192.168.1.23 "（带空格）
+     *
+     * @return host 到 port，port 缺省用 serverPort
+     */
+    private fun parseHostPort(raw: String): Pair<String, Int> {
+        var s = raw.trim()
+
+        // 去协议前缀
+        s = s.removePrefix("http://").removePrefix("https://")
+
+        // 去路径
+        s = s.substringBefore('/')
+
+        // 拆端口
+        val host: String
+        val port: Int
+        if (s.contains(':')) {
+            val idx = s.lastIndexOf(':')
+            host = s.substring(0, idx).trim()
+            port = s.substring(idx + 1).trim().toIntOrNull() ?: serverPort
+        } else {
+            host = s
+            port = serverPort
+        }
+        return host to port
     }
 
     override fun onCleared() {
