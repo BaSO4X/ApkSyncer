@@ -10,65 +10,83 @@ import java.net.NetworkInterface
 /**
  * 取本机在局域网里的 IPv4 地址。
  *
- * 踩过的坑：WifiManager.connectionInfo.ipAddress 在 Android 12+ 上已经被弃用，
- * 很多机型（尤其 MIUI/HyperOS）直接返回 0，导致「拿不到 IP」静默失败。
+ * 踩过的坑：WifiManager.connectionInfo.ipAddress 在 Android 12+ 已被弃用，
+ * MIUI/HyperOS 上直接返回 0，导致「拿不到 IP」静默失败、点了按钮没反应。
  *
- * 这里走三条路，依次降级：
- *   1. ConnectivityManager + LinkProperties（最正规，能拿到当前活动网络的地址）
- *   2. 遍历 NetworkInterface（兜底，能拿到 wlan0 的地址）
- *   3. 保留旧的 WifiManager 方式（极老系统）
+ * 三条路依次降级：
+ *   1. ConnectivityManager + LinkProperties（正规方式）
+ *   2. 遍历 NetworkInterface 找 wlan/eth（兜底）
+ *   3. WifiManager 旧 API（极老系统）
  */
 fun localIpAddress(context: Context): String? {
-    // 路线 1：ConnectivityManager
-    runCatching {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = cm.activeNetwork ?: return@runCatching
-        val caps = cm.getNetworkCapabilities(network) ?: return@runCatching
-        // 只接受 WiFi 或以太网，避免拿到蜂窝的地址
-        if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
-            !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-        ) {
-            return@runCatching
-        }
-        val props = cm.getLinkProperties(network) ?: return@runCatching
-        val addr: LinkAddress = props.linkAddresses.firstOrNull {
-            it.address is Inet4Address && !it.address.isLoopbackAddress
-        } ?: return@runCatching
-        return addr.address.hostAddress
-    }.getOrNull()?.let { return it }
+    fromConnectivityManager(context)?.let { return it }
+    fromNetworkInterfaces()?.let { return it }
+    return fromWifiManager(context)
+}
 
-    // 路线 2：遍历网卡
-    runCatching {
-        val interfaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching
-        for (nif in interfaces) {
+/** 路线 1：ConnectivityManager */
+private fun fromConnectivityManager(context: Context): String? {
+    return try {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return null
+        val network = cm.activeNetwork ?: return null
+        val caps = cm.getNetworkCapabilities(network) ?: return null
+
+        // 只接受 WiFi / 以太网，避免拿到蜂窝地址
+        val isLan = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        if (!isLan) return null
+
+        val props = cm.getLinkProperties(network) ?: return null
+        val addr: LinkAddress? = props.linkAddresses.firstOrNull {
+            it.address is Inet4Address && !it.address.isLoopbackAddress
+        }
+        addr?.address?.hostAddress
+    } catch (t: Throwable) {
+        null
+    }
+}
+
+/** 路线 2：遍历网卡 */
+private fun fromNetworkInterfaces(): String? {
+    return try {
+        val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
+        while (interfaces.hasMoreElements()) {
+            val nif = interfaces.nextElement() ?: continue
             if (!nif.isUp || nif.isLoopback) continue
-            val name = nif.name ?: continue
-            // wlan0 / eth0 / ap0 这类才是局域网
+            val name = nif.name
+            // wlan0 / eth0 这类才是局域网
             if (!name.startsWith("wlan") && !name.startsWith("eth")) continue
-            for (addr in nif.inetAddresses) {
-                if (addr is Inet4Address && !addr.isLoopbackAddress) {
-                    return addr.hostAddress
+            val addrs = nif.inetAddresses
+            while (addrs.hasMoreElements()) {
+                val a = addrs.nextElement()
+                if (a is Inet4Address && !a.isLoopbackAddress) {
+                    return a.hostAddress
                 }
             }
         }
-    }.getOrNull()?.let { return it }
-
-    // 路线 3：老 API 兜底
-    runCatching {
-        @Suppress("DEPRECATION")
-        val wifi = context.applicationContext
-            .getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager
-        @Suppress("DEPRECATION")
-        val ipInt = wifi.connectionInfo.ipAddress
-        if (ipInt != 0) {
-            return listOf(
-                ipInt and 0xff,
-                ipInt shr 8 and 0xff,
-                ipInt shr 16 and 0xff,
-                ipInt shr 24 and 0xff,
-            ).joinToString(".")
-        }
+        null
+    } catch (t: Throwable) {
+        null
     }
+}
 
-    return null
+/** 路线 3：旧 API 兜底 */
+@Suppress("DEPRECATION")
+private fun fromWifiManager(context: Context): String? {
+    return try {
+        val wifi = context.applicationContext
+            .getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+            ?: return null
+        val ipInt = wifi.connectionInfo.ipAddress
+        if (ipInt == 0) return null
+        listOf(
+            ipInt and 0xff,
+            ipInt shr 8 and 0xff,
+            ipInt shr 16 and 0xff,
+            ipInt shr 24 and 0xff,
+        ).joinToString(".")
+    } catch (t: Throwable) {
+        null
+    }
 }
