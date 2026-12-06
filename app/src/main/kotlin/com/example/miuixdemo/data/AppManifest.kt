@@ -4,18 +4,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 一份「应用清单」—— 这台手机装了什么，就是这份文件。
+ * 一份「应用清单」。
  *
- * 它跟 APK 文件是两回事：
- *   清单（manifest）：只记录包名、版本名、版本号，几 KB 到几十 KB，用来对比
- *   APK：安装包本体，动辄几百 MB，用来实际安装
- *
- * 两台手机之间先传清单做对比（快、小），确认哪些有差异后再决定要不要传 APK。
+ * 相比上一版，这次按要求补充了两个时间字段：
+ *   - exportedAt：导出时刻，用于判断快照新旧
+ *   - 每个应用的 firstInstallTime / lastUpdateTime：安装时间和更新时间
  */
 data class AppManifest(
-    /** 用户给这台手机起的名字，用于在对方手机上识别「这是谁的清单」 */
+    /** 用户给这台手机起的名字 */
     val deviceName: String,
-    /** 导出时间，方便判断新旧 */
+    /** 快照导出时间戳（毫秒） */
     val exportedAt: Long,
     val entries: List<Entry>,
 ) {
@@ -25,12 +23,14 @@ data class AppManifest(
         val versionName: String?,
         val versionCode: Long,
         val isSystem: Boolean,
-    )
-
-    /** 便于展示的版本字符串 */
-    fun versionTextOf(e: Entry): String =
-        if (e.versionName.isNullOrBlank()) "v${e.versionCode}"
-        else "${e.versionName}(${e.versionCode})"
+        /** 首次安装时间（毫秒） */
+        val firstInstallTime: Long,
+        /** 最后更新时间（毫秒） */
+        val lastUpdateTime: Long,
+    ) {
+        val versionText: String
+            get() = if (versionName.isNullOrBlank()) "v$versionCode" else "$versionName($versionCode)"
+    }
 
     fun toJson(): String {
         val root = JSONObject()
@@ -46,17 +46,17 @@ data class AppManifest(
                     put("versionName", e.versionName ?: JSONObject.NULL)
                     put("versionCode", e.versionCode)
                     put("system", e.isSystem)
+                    put("firstInstallTime", e.firstInstallTime)
+                    put("lastUpdateTime", e.lastUpdateTime)
                 },
             )
         }
         root.put("apps", arr)
-        return root.toString(2)  // 缩进 2 格，方便人眼查看
+        return root.toString(2)
     }
 
     companion object {
-        const val FORMAT_VERSION = 1
-
-        /** 清单文件的扩展名，扫描 MiShare 时按它识别 */
+        const val FORMAT_VERSION = 2
         const val FILE_SUFFIX = ".apklist.json"
 
         fun fromJson(text: String): AppManifest {
@@ -72,6 +72,8 @@ data class AppManifest(
                         versionName = if (o.isNull("versionName")) null else o.optString("versionName"),
                         versionCode = o.optLong("versionCode", 0L),
                         isSystem = o.optBoolean("system", false),
+                        firstInstallTime = o.optLong("firstInstallTime", 0L),
+                        lastUpdateTime = o.optLong("lastUpdateTime", 0L),
                     ),
                 )
             }
@@ -82,7 +84,6 @@ data class AppManifest(
             )
         }
 
-        /** 从本机扫描结果构造清单 */
         fun fromApps(deviceName: String, apps: List<InstalledApp>): AppManifest = AppManifest(
             deviceName = deviceName,
             exportedAt = System.currentTimeMillis(),
@@ -93,6 +94,8 @@ data class AppManifest(
                     versionName = it.versionName,
                     versionCode = it.versionCode,
                     isSystem = it.isSystem,
+                    firstInstallTime = it.firstInstallTime,
+                    lastUpdateTime = it.lastUpdateTime,
                 )
             },
         )

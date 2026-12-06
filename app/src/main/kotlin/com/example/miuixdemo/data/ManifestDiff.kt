@@ -1,50 +1,31 @@
 package com.example.miuixdemo.data
 
-/**
- * 两份清单的对比结果。
- *
- * 判定规则（以「本机」为基准）：
- *   OnlyLocal   —— 本机有，对方没有   → 需要推给对方
- *   OnlyRemote  —— 对方有，本机没有   → 需要从对方取
- *   LocalNewer  —— 都有，本机版本更高 → 可以推给对方更新
- *   RemoteNewer —— 都有，对方版本更高 → 需要从对方取更新
- *   Same        —— 完全一致（默认不展示）
- */
-data class DiffResult(
-    val localDevice: String,
-    val remoteDevice: String,
-    val remoteExportedAt: Long,
-    val items: List<DiffItem>,
-) {
-    val onlyLocal get() = items.filter { it.kind == DiffKind.OnlyLocal }
-    val onlyRemote get() = items.filter { it.kind == DiffKind.OnlyRemote }
-    val localNewer get() = items.filter { it.kind == DiffKind.LocalNewer }
-    val remoteNewer get() = items.filter { it.kind == DiffKind.RemoteNewer }
-
-    /** 可以推给对方的（本机独有 + 本机更新） */
-    val toSend get() = onlyLocal + localNewer
-
-    /** 需要从对方取的（对方独有 + 对方更新） */
-    val toReceive get() = onlyRemote + remoteNewer
-}
-
+/** 差异类型 */
 enum class DiffKind {
+    /** 仅本机有 */
     OnlyLocal,
+
+    /** 仅对方有 */
     OnlyRemote,
+
+    /** 都有，本机版本更高 */
     LocalNewer,
+
+    /** 都有，对方版本更高 */
     RemoteNewer,
 }
 
+/** 一条差异 */
 data class DiffItem(
     val packageName: String,
     val label: String,
-    /** 本机版本，对方没有则为 null */
     val localVersionName: String?,
     val localVersionCode: Long?,
-    /** 对方版本，本机没有则为 null */
     val remoteVersionName: String?,
     val remoteVersionCode: Long?,
     val kind: DiffKind,
+    /** 本机安装时间，用于按安装时间排序；本机没有则为 0 */
+    val firstInstallTime: Long,
 ) {
     val localVersionText: String
         get() = if (localVersionCode == null) "—"
@@ -57,16 +38,43 @@ data class DiffItem(
         else "$remoteVersionName($remoteVersionCode)"
 }
 
+/** 对比结果 */
+data class DiffResult(
+    val localDevice: String,
+    val remoteDevice: String,
+    val localExportedAt: Long,
+    val remoteExportedAt: Long,
+    val items: List<DiffItem>,
+)
+
+/** 列表筛选：显示哪一类 */
+enum class DiffFilter(val label: String) {
+    All("全部"),
+    OnlyLocal("本机独有"),
+    OnlyRemote("对方独有"),
+    LocalNewer("本机更新"),
+    RemoteNewer("对方更新"),
+}
+
+/** 排序方式 */
+enum class SortOrder(val label: String) {
+    Label("名称 A-Z"),
+    PackageName("包名 A-Z"),
+    InstallTime("安装时间"),
+}
+
 object ManifestDiff {
 
-    fun compare(local: List<InstalledApp>, remote: AppManifest): DiffResult {
-        val localMap = local.filterNot { it.ignored }.associateBy { it.packageName }
+    fun compare(
+        localDeviceName: String,
+        localApps: List<InstalledApp>,
+        remote: AppManifest,
+    ): DiffResult {
+        val localMap = localApps.filterNot { it.ignored }.associateBy { it.packageName }
         val remoteMap = remote.entries.associateBy { it.packageName }
 
         val items = mutableListOf<DiffItem>()
-
-        // 遍历两边的并集
-        val allPkgs = (localMap.keys + remoteMap.keys)
+        val allPkgs = localMap.keys + remoteMap.keys
 
         allPkgs.forEach { pkg ->
             val l = localMap[pkg]
@@ -81,6 +89,7 @@ object ManifestDiff {
                     remoteVersionName = null,
                     remoteVersionCode = null,
                     kind = DiffKind.OnlyLocal,
+                    firstInstallTime = l.firstInstallTime,
                 )
 
                 l == null && r != null -> items += DiffItem(
@@ -91,36 +100,51 @@ object ManifestDiff {
                     remoteVersionName = r.versionName,
                     remoteVersionCode = r.versionCode,
                     kind = DiffKind.OnlyRemote,
+                    firstInstallTime = r.firstInstallTime,
                 )
 
-                l != null && r != null && l.versionCode != r.versionCode -> {
-                    val kind = if (l.versionCode > r.versionCode) {
+                l != null && r != null && l.versionCode != r.versionCode -> items += DiffItem(
+                    packageName = pkg,
+                    label = l.label,
+                    localVersionName = l.versionName,
+                    localVersionCode = l.versionCode,
+                    remoteVersionName = r.versionName,
+                    remoteVersionCode = r.versionCode,
+                    kind = if (l.versionCode > r.versionCode) {
                         DiffKind.LocalNewer
                     } else {
                         DiffKind.RemoteNewer
-                    }
-                    items += DiffItem(
-                        packageName = pkg,
-                        label = l.label,
-                        localVersionName = l.versionName,
-                        localVersionCode = l.versionCode,
-                        remoteVersionName = r.versionName,
-                        remoteVersionCode = r.versionCode,
-                        kind = kind,
-                    )
-                }
+                    },
+                    firstInstallTime = l.firstInstallTime,
+                )
 
-                // 版本码相同 → 视为一致，不列入差异
+                // 版本码相同 → 一致，不列入差异
             }
         }
 
         return DiffResult(
-            localDevice = "",
+            localDevice = localDeviceName,
             remoteDevice = remote.deviceName,
+            localExportedAt = System.currentTimeMillis(),
             remoteExportedAt = remote.exportedAt,
-            items = items.sortedWith(
-                compareBy({ it.kind.ordinal }, { it.label.lowercase() }),
-            ),
+            items = items,
         )
+    }
+
+    /** 按筛选条件 + 排序方式整理成最终展示列表 */
+    fun apply(items: List<DiffItem>, filter: DiffFilter, order: SortOrder): List<DiffItem> {
+        val filtered = when (filter) {
+            DiffFilter.All -> items
+            DiffFilter.OnlyLocal -> items.filter { it.kind == DiffKind.OnlyLocal }
+            DiffFilter.OnlyRemote -> items.filter { it.kind == DiffKind.OnlyRemote }
+            DiffFilter.LocalNewer -> items.filter { it.kind == DiffKind.LocalNewer }
+            DiffFilter.RemoteNewer -> items.filter { it.kind == DiffKind.RemoteNewer }
+        }
+        return when (order) {
+            SortOrder.Label -> filtered.sortedBy { it.label.lowercase() }
+            SortOrder.PackageName -> filtered.sortedBy { it.packageName.lowercase() }
+            // 安装时间：新的在前
+            SortOrder.InstallTime -> filtered.sortedByDescending { it.firstInstallTime }
+        }
     }
 }

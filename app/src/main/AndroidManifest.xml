@@ -2,33 +2,25 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- miuix-glass 传递依赖的 miuix-blur-android 声明 minSdk 33，本项目 minSdk 26 -->
+    <!-- miuix-glass 传递依赖的 miuix-blur-android 声明 minSdk 33，本项目 minSdk 36 -->
     <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />
 
-    <!--
-      应用列表权限。
-      QUERY_ALL_PACKAGES 是普通权限，安装即生效，系统不会弹窗，也无法运行时申请。
-    -->
+    <!-- QUERY_ALL_PACKAGES 是普通权限，装完即生效，无法运行时申请 -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
-    <!--
-      不再需要网络权限：整套方案改成「系统分享 zip + MiShare 目录 + root 静默安装」，
-      完全走本地文件，没有 HTTP 服务，也没有局域网访问。
-    -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="true"
         android:label="APK 同步器"
         android:supportsRtl="true"
-        android:theme="@style/Theme.MiuixDemo">
+        android:theme="@style/Theme.ApkSync">
 
         <meta-data
             android:name="android.vivo_nightmode_support"
             android:value="false" />
 
-        <!-- 分享 zip 用 -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -42,7 +34,8 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.ApkSync">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

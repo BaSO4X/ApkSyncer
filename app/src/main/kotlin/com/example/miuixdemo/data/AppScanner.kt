@@ -9,31 +9,25 @@ import kotlinx.coroutines.withContext
 
 /**
  * 一条已安装应用记录。
- *
- * 同步的核心是「怎么判断两台手机上同一个 App 是不是同一份」，
- * 所以除了包名，还要带上 versionCode / 签名摘要。
  */
 data class InstalledApp(
     val packageName: String,
     val label: String,
     val versionName: String?,
     val versionCode: Long,
-    /** APK 文件绝对路径，用于后续打包导出 */
+    /** APK 文件绝对路径，用于打包导出 */
     val apkPath: String?,
-    /** 是否系统应用 */
     val isSystem: Boolean,
-    /** 用户是否手动忽略这个包（同步时跳过） */
+    /** 首次安装时间（毫秒） */
+    val firstInstallTime: Long,
+    /** 最后更新时间（毫秒） */
+    val lastUpdateTime: Long,
+    /** 用户手动忽略 */
     val ignored: Boolean = false,
-) {
-    /** 比较用的指纹：包名 + 版本码 */
-    val fingerprint: String get() = "$packageName@$versionCode"
-}
+)
 
 /**
  * 扫描本机所有已安装应用。
- *
- * 只做「读取状态」，不涉及任何 root / shell 命令，普通权限即可。
- * Android 11+ 需要 QUERY_ALL_PACKAGES（已在 manifest 声明）。
  */
 object AppScanner {
 
@@ -52,8 +46,6 @@ object AppScanner {
             packages.mapNotNull { pi ->
                 val appInfo = pi.applicationInfo ?: return@mapNotNull null
                 val pkg = pi.packageName
-
-                // 过滤掉自己
                 if (pkg == context.packageName) return@mapNotNull null
 
                 val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0 ||
@@ -77,6 +69,8 @@ object AppScanner {
                     versionCode = versionCode,
                     apkPath = appInfo.sourceDir,
                     isSystem = isSystem,
+                    firstInstallTime = pi.firstInstallTime,
+                    lastUpdateTime = pi.lastUpdateTime,
                     ignored = pkg in ignoredSet,
                 )
             }.sortedBy { it.label.lowercase() }

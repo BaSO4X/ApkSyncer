@@ -19,23 +19,20 @@ jobs:
           distribution: zulu
           java-version: "21"
 
-      # setup-android 负责准备好 cmdline-tools 和 sdkmanager（不在这里传 packages，
-      # 它的多行 packages 输入不会按换行拆分，会整段当成一个包名）
       - name: 准备 Android 命令行工具
         uses: android-actions/setup-android@v4
 
-      # Miuix 0.9.5-rc04 要求 compileSdk 37.2，runner 镜像里没有，必须自己装。
-      # 注意 37.2 是带小版本号的包名，写成 android-37 会拿不到。
-      - name: 装 SDK Platform 37.2 和 Build-Tools 37.0.0
+      # Miuix 0.9.5-beta03 要求 compileSdk 37.2
+      - name: 装 SDK Platform 37.2
         run: |
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
           sdkmanager --install "platforms;android-37.2" "build-tools;37.0.0"
           sdkmanager --list_installed
 
-      - name: 装 Gradle 9.9.3
+      - name: 装 Gradle 9.9.2
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: "9.9.3"
+          gradle-version: "9.9.2"
 
       - name: 编译 debug APK
         run: gradle assembleDebug --no-daemon --stacktrace
@@ -43,6 +40,6 @@ jobs:
       - name: 上传 APK
         uses: actions/upload-artifact@v7
         with:
-          name: miuix-demo-apk
+          name: apk-sync
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
