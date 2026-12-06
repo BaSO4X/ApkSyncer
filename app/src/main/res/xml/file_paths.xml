@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 导出的 zip 放在这里，供 FileProvider 分享 -->
+    <cache-path name="exports" path="exports/" />
+    <cache-path name="apk" path="apk/" />
+</paths>

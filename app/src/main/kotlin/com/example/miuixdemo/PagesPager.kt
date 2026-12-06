@@ -26,14 +26,11 @@ import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
 import top.yukonga.miuix.kmp.utils.springAnimateToPage
 
 /**
- * 「选中页」与「pager 动画」之间的协调器，思路照搬官方 MainPagerState 的意图锁：
- *
- *   - 点击时同步设置 selectedPage 并上锁 isNavigating = true
- *   - 动画期间选中态不跟随 currentPage，避免指示器来回跳
- *   - 动画结束后（或旧任务被取消）解锁，并用真实 currentPage 校正
- *   - 用户手滑时立即解锁并同步
- *
- * 没有这把锁，快速连点会让底栏指示器往回跳。
+ * 「选中页」与「pager 动画」的协调器，思路照搬官方 MainPagerState 的意图锁：
+ *   - 点击时同步设置 selectedPage 并上锁
+ *   - 动画期间选中态不跟随 currentPage，避免指示器回跳
+ *   - 结束后（或旧任务被取消）解锁，用真实 currentPage 校正
+ *   - 用户手滑时立即解锁同步
  */
 @Stable
 class TabPagerState(
@@ -72,7 +69,6 @@ class TabPagerState(
         }
     }
 
-    /** 用户手滑之后调用，把选中态同步回真实页码 */
     fun syncPage() {
         if (!isNavigating && selectedPage != pagerState.currentPage) {
             selectedPage = pagerState.currentPage
@@ -90,21 +86,17 @@ fun rememberTabPagerState(
 }
 
 /**
- * 页面容器：HorizontalPager 承载页面，弹簧吸附 + 支持手指横滑。
- *
- * 用 pager 而不是 AnimatedContent 的原因：
- *   1. PagerNavigationSpringSpec 是官方调过的手感参数，和 HyperOS 一致
- *   2. 手指能左右滑，AnimatedContent 做不到
- *   3. 每页各自保留滚动位置，切回来还在原处
+ * 页面容器：HorizontalPager 承载两个页面，弹簧吸附 + 支持手指横滑。
  */
 @Composable
 fun PagesPager(
     tabPager: TabPagerState,
     contentPadding: PaddingValues,
     pageCount: Int,
+    vm: SyncViewModel,
     modifier: Modifier = Modifier,
 ) {
-    // 手滑导致页码变化时，把选中态同步回去（意图锁锁定期间 syncPage 自己会跳过）
+    // 手滑改变页码时同步选中态（锁定期间 syncPage 自己会跳过）
     LaunchedEffect(tabPager) {
         snapshotFlow { tabPager.pagerState.currentPage }.collect { tabPager.syncPage() }
     }
@@ -112,19 +104,17 @@ fun PagesPager(
     HorizontalPager(
         state = tabPager.pagerState,
         modifier = modifier.fillMaxSize(),
-        // 弹簧吸附：和底栏点击动画共用同一条曲线
         flingBehavior = PagerDefaults.flingBehavior(
             state = tabPager.pagerState,
             snapAnimationSpec = PagerNavigationSpringSpec,
         ),
-        // 预载相邻页，切换不闪白
         beyondViewportPageCount = 1,
         verticalAlignment = Alignment.Top,
         pageContent = { page ->
             Box(modifier = Modifier.fillMaxSize()) {
                 when (page % pageCount) {
-                    0 -> HomePage(contentPadding)
-                    else -> AboutPage(contentPadding)
+                    0 -> AppListPage(vm, contentPadding)
+                    else -> SyncPage(vm, contentPadding)
                 }
             }
         },

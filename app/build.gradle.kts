@@ -1,14 +1,12 @@
 plugins {
     id("com.android.application")
-    // Compose 编译器插件（AGP 9 下仍需单独应用这一个）
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
     namespace = "com.example.miuixdemo"
 
-    // Miuix 0.9.5-rc04 的 AAR 元数据写着 minCompileSdk=37 / minCompileMinorSdk=2，
-    // 必须是 37.2 这个 minor 版本，只写 37 会编译失败。
+    // Miuix 0.9.5-rc04 的 AAR 要求 minCompileSdk=37 / minCompileMinorSdk=2
     compileSdk {
         version = release(37) {
             minorApiLevel = 2
@@ -18,10 +16,10 @@ android {
 
     defaultConfig {
         applicationId = "com.example.miuixdemo"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "2.0"
     }
 
     buildTypes {
@@ -37,12 +35,15 @@ android {
 }
 
 dependencies {
-    // 核心组件：MiuixTheme / Scaffold / SmallTopAppBar / Card / Button / Text / SmallTitle
+    // Miuix UI
     implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-rc04")
-    // 图标：MiuixIcons.Symbol.*（rc04 起旧的 miuix-icons 已删除）
     implementation("top.yukonga.miuix.kmp:miuix-icons-symbol-android:0.9.5-rc04")
-    // 液态玻璃：GlassNavigationBar 等（内部会传递 miuix-blur / miuix-material）
     implementation("top.yukonga.miuix.kmp:miuix-glass-android:0.9.5-rc04")
 
     implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
+    // FileProvider，用于把 zip 通过系统分享出去
+    implementation("androidx.core:core-ktx:1.19.1")
+    // 轻量 HTTP server：让另一台手机能拉清单和 APK
+    implementation("org.nanohttpd:nanohttpd:2.3.1")
 }

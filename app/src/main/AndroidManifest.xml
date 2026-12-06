@@ -2,24 +2,41 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!--
-      关键：miuix-glass 传递依赖的 miuix-blur-android 自己声明了 minSdk 33，
-      本项目 minSdk 24，AGP 会因此拒绝合并 manifest。
-      这个 overrideLibrary 就是明确告诉 AGP「我知道，允许合并」。
-      在 API < 33 的设备上玻璃会退化成不透明填充，不会崩。
-    -->
+    <!-- miuix-glass 传递依赖的 miuix-blur-android 声明 minSdk 33，本项目 minSdk 26 -->
     <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />
+
+    <!-- 枚举所有已安装应用（Android 11+ 必须声明，否则只能看到自己） -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+
+    <!-- 局域网同步：起 HTTP server + 访问对端 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+
+    <!-- 安装从对方同步过来的 APK（Android 8+ 需要显式授权） -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="true"
-        android:label="Miuix Demo"
+        android:label="APK 同步器"
         android:supportsRtl="true"
         android:theme="@style/Theme.MiuixDemo">
 
-        <!-- Miuix 自己处理明暗主题，关掉 OriginOS 强制深色转换 -->
         <meta-data
             android:name="android.vivo_nightmode_support"
             android:value="false" />
+
+        <!-- 分享 zip 用 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <activity
             android:name=".MainActivity"
