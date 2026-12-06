@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.miuixdemo.data.DiffFilter
 import com.example.miuixdemo.data.DiffKind
+import com.example.miuixdemo.data.SortOrder
 import com.example.miuixdemo.ui.DiffAppCard
 import com.example.miuixdemo.ui.FilterCard
 import com.example.miuixdemo.ui.ManifestFileCard
@@ -360,6 +361,7 @@ private fun SyncScreen() {
         }
     }
 }
+
 
 
 
