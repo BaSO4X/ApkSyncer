@@ -57,6 +57,7 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassFloatingActionButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.SelectAll
 import top.yukonga.miuix.kmp.icon.extended.Share
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -125,16 +126,38 @@ private fun SyncScreen() {
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = MiuixTheme.colorScheme.background,
+            containerColor = com.example.miuixdemo.ui.PageBackground,
             topBar = {
                 MiuixProgressiveAppBarSurface(backdrop = topBarBackdrop) { renderedBackdrop ->
                     GlassTopAppBar(
                         title = "APK 同步器",
+                        // 完全对齐原仓库：backdrop 传 topBarBackdrop，backgroundAlpha 归零
+                        backdrop = topBarBackdrop,
                         isContentScrolled = isContentScrolled,
-                        progressiveBlur = true,
-                        backdrop = renderedBackdrop,
+                        backgroundAlpha = { 0f },
                         scrollBehavior = scrollBehavior,
                         style = glassStyle,
+                        actions = {
+                            // 只在对比阶段显示「全选」，应用列表消失时按钮也消失
+                            if (vm.stage == UiStage.Compared) {
+                                top.yukonga.miuix.kmp.glass.GlassIconButton(
+                                    onClick = { vm.toggleSelectAllVisible() },
+                                    inheritTopBarMaterial = false,
+                                    backdrop = renderedBackdrop,
+                                ) {
+                                    Icon(
+                                        imageVector = if (vm.allVisibleSelected) {
+                                            MiuixIcons.SelectAll
+                                        } else {
+                                            MiuixIcons.SelectAll
+                                        },
+                                        contentDescription = if (vm.allVisibleSelected) "取消全选" else "全选",
+                                        tint = MiuixTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                            }
+                        },
                     )
                 }
             },
@@ -234,7 +257,7 @@ private fun SyncScreen() {
                                         .padding(horizontal = 12.dp),
                                     insideMargin = PaddingValues(16.dp),
                                     colors = CardDefaults.defaultColors(
-                                        color = MiuixTheme.colorScheme.surface,
+                                        color = com.example.miuixdemo.ui.CardBackground,
                                     ),
                                 ) {
                                     Text(
@@ -317,8 +340,8 @@ private fun SyncScreen() {
                                         remoteVersion = item.remoteVersionText,
                                         tagText = tag,
                                         tagIsLocal = tagIsLocal,
-                                        selected = false,
-                                        onToggle = {},
+                                        selected = vm.isSelected(item),
+                                        onToggle = { vm.toggleSelect(item) },
                                     )
                                 }
                             }
@@ -337,6 +360,9 @@ private fun SyncScreen() {
         }
     }
 }
+
+
+
 
 
 

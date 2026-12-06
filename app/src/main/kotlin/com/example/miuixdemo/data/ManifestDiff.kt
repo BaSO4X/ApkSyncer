@@ -27,6 +27,10 @@ data class DiffItem(
     /** 本机安装时间，用于按安装时间排序；本机没有则为 0 */
     val firstInstallTime: Long,
 ) {
+    /** 选中状态用的唯一键（同一包名在不同分类下算不同条目） */
+    val uniqueKey: String
+        get() = packageName + "|" + kind.name
+
     val localVersionText: String
         get() = if (localVersionCode == null) "—"
         else if (localVersionName.isNullOrBlank()) "v$localVersionCode"
@@ -148,3 +152,4 @@ object ManifestDiff {
         }
     }
 }
+

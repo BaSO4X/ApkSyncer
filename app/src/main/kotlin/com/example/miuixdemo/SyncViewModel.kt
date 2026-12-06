@@ -159,6 +159,48 @@ class SyncViewModel : ViewModel() {
     val visibleItems: List<DiffItem>
         get() = diff?.let { ManifestDiff.apply(it.items, filter, sortOrder) } ?: emptyList()
 
+    // ---------- 选中状态 ----------
+    // 只在「对比后」阶段有意义；切换筛选时会保留已选，全选只作用于当前可见列表
+
+    private var selectedKeys by mutableStateOf<Set<String>>(emptySet())
+
+    /** 某条是否被选中 */
+    fun isSelected(item: DiffItem): Boolean = item.uniqueKey in selectedKeys
+
+    /** 单条切换 */
+    fun toggleSelect(item: DiffItem) {
+        selectedKeys = if (item.uniqueKey in selectedKeys) {
+            selectedKeys - item.uniqueKey
+        } else {
+            selectedKeys + item.uniqueKey
+        }
+    }
+
+    /** 当前可见列表是否全被选中 */
+    val allVisibleSelected: Boolean
+        get() {
+            val vis = visibleItems
+            return vis.isNotEmpty() && vis.all { it.uniqueKey in selectedKeys }
+        }
+
+    /**
+     * 全选 / 取消全选。
+     * 只影响当前可见（筛选后）的列表，符合「完成两次选择之后选出来的应用」这个语义。
+     */
+    fun toggleSelectAllVisible() {
+        val vis = visibleItems
+        if (vis.isEmpty()) return
+        selectedKeys = if (allVisibleSelected) {
+            selectedKeys - vis.map { it.uniqueKey }.toSet()
+        } else {
+            selectedKeys + vis.map { it.uniqueKey }.toSet()
+        }
+    }
+
+    /** 已选数量 */
+    val selectedCount: Int
+        get() = visibleItems.count { it.uniqueKey in selectedKeys }
+
     fun applyFilter(f: DiffFilter) {
         filter = f
     }
@@ -286,4 +328,5 @@ class SyncViewModel : ViewModel() {
         private const val KEY_DEVICE_NAME = "device_name"
     }
 }
+
 
