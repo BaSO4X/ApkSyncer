@@ -1,6 +1,8 @@
 package com.example.miuixdemo.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -288,7 +290,7 @@ fun FilterCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScrollCompat(),
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 DiffFilter.entries.forEach { f ->
@@ -336,7 +338,7 @@ fun SortCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScrollCompat(),
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SortOrder.entries.forEach { o ->
@@ -357,13 +359,6 @@ fun SortCard(
         }
     }
 }
-
-private fun Modifier.horizontalScrollCompat(): Modifier =
-    this.then(
-        androidx.compose.foundation.horizontalScroll(
-            androidx.compose.foundation.rememberScrollState(),
-        ),
-    )
 
 /** 可选中的小胶囊 */
 @Composable
@@ -396,4 +391,6 @@ private fun SelectChip(
         )
     }
 }
+
+
 

@@ -288,13 +288,13 @@ private fun SyncScreen() {
                                 FilterCard(
                                     current = vm.filter,
                                     counts = counts,
-                                    onSelect = { vm.applyFilter(it) },
+                                    onSelect = { f: DiffFilter -> vm.applyFilter(f) },
                                 )
                             }
                             item(key = "sort") {
                                 SortCard(
                                     current = vm.sortOrder,
-                                    onSelect = { vm.applySortOrder(it) },
+                                    onSelect = { o: SortOrder -> vm.applySortOrder(o) },
                                 )
                             }
                             item(key = "diff_source") {
@@ -360,6 +360,7 @@ private fun SyncScreen() {
         }
     }
 }
+
 
 
 
