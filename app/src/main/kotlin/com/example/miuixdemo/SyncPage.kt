@@ -136,12 +136,10 @@ internal fun SyncPage(
                     }
                     Spacer(Modifier.width(8.dp))
                     TextButton(
+                        text = "重扫本机",
                         onClick = { vm.refreshApps(context) },
                         modifier = Modifier.width(88.dp),
-                        colors = ButtonDefaults.textButtonColors(),
-                    ) {
-                        Text(text = "重扫本机")
-                    }
+                    )
                 }
 
                 if (vm.statusText.isNotBlank()) {

@@ -22,7 +22,7 @@ import java.io.File
 class SyncServer(
     private val context: Context,
     private val port: Int = DEFAULT_PORT,
-    /** 由外部注入，返回当前清单 JSON 字符串 */
+    /** 由外部注入，返回当前清单 JSON 字符串（在 IO 线程被调用） */
     private val manifestProvider: () -> String,
 ) : NanoHTTPD(port) {
 

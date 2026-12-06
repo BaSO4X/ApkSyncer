@@ -135,21 +135,20 @@ class SyncViewModel : ViewModel() {
             return
         }
         serverIp = ip
-        viewModelScope.launch {
-            try {
-                // 每次请求都重新扫描？不，用当前快照即可；清单在扫描后才会准
-                val manifest: () -> String = {
-                    buildManifestJson(context)
-                }
-                val s = SyncServer(context.applicationContext, serverPort, manifest)
-                s.start(SyncServer.SOCKET_READ_TIMEOUT, false)
-                server = s
-                serverRunning = true
-                statusText = "服务已开启：http://" + ip + ":" + serverPort
-            } catch (t: Throwable) {
-                errorText = "开启服务失败：" + t.message
-                serverRunning = false
+        try {
+            // NanoHTTPD 的 serve() 是阻塞式普通函数，所以这里用 runBlocking 拿清单。
+            // buildManifestJson 内部已经在 IO 线程扫描，不会卡 UI 线程。
+            val manifest: () -> String = {
+                kotlinx.coroutines.runBlocking { buildManifestJson(context) }
             }
+            val s = SyncServer(context.applicationContext, serverPort, manifest)
+            s.start(10_000, false)
+            server = s
+            serverRunning = true
+            statusText = "服务已开启：http://" + ip + ":" + serverPort
+        } catch (t: Throwable) {
+            errorText = "开启服务失败：" + t.message
+            serverRunning = false
         }
     }
 
