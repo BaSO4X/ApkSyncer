@@ -164,18 +164,32 @@ class SyncViewModel : ViewModel() {
             errorText = "拿不到本机局域网 IP，请确认已连接 WiFi"
             return
         }
+        // 快照依赖应用列表；如果还没扫过，先同步扫一次再起服务
+        if (apps.isEmpty()) {
+            viewModelScope.launch {
+                apps = AppScanner.scan(context, ignoredSet)
+                startServer(context)
+            }
+            statusText = "正在扫描应用，稍后自动开启服务 ..."
+            return
+        }
         serverIp = ip
         try {
-            // NanoHTTPD 的 serve() 是阻塞式普通函数，所以这里用 runBlocking 拿清单。
-            // buildManifestJson 内部已经在 IO 线程扫描，不会卡 UI 线程。
-            val manifest: () -> String = {
-                kotlinx.coroutines.runBlocking { buildManifestJson(context) }
-            }
-            val s = SyncServer(context.applicationContext, serverPort, manifest)
+            // 关键：不能在这里 runBlocking + 实时扫描。
+            // NanoHTTPD 的 serve() 跑在自己的工作线程上，实时扫描要几百毫秒到几秒，
+            // 大机型（400+ 应用）会直接把请求拖到超时。
+            // 改成：启动时先扫描一次生成快照，之后 /manifest 只读快照。
+            val snapshot = AppList.fromApps(
+                android.os.Build.MODEL ?: "Android",
+                apps.filterNot { it.ignored },
+            ).toJson()
+
+            val s = SyncServer(context.applicationContext, serverPort) { snapshot }
             s.start(10_000, false)
             server = s
             serverRunning = true
-            statusText = "服务已开启：http://" + ip + ":" + serverPort
+            statusText = "服务已开启：http://" + ip + ":" + serverPort +
+                "（清单含 " + apps.count { !it.ignored } + " 个应用）"
         } catch (t: Throwable) {
             errorText = "开启服务失败：" + t.message
             serverRunning = false
@@ -187,12 +201,6 @@ class SyncViewModel : ViewModel() {
         server = null
         serverRunning = false
         statusText = "服务已停止"
-    }
-
-    private suspend fun buildManifestJson(context: Context): String = withContext(Dispatchers.IO) {
-        // 服务端每次被拉清单时重新扫一遍，保证数据新鲜
-        val fresh = AppScanner.scan(context, ignoredSet)
-        AppList.fromApps(android.os.Build.MODEL ?: "Android", fresh).toJson()
     }
 
     // ================= 客户端 =================

@@ -35,10 +35,19 @@ class SyncServer(
             )
 
             uri == "/manifest" -> {
-                val json = manifestProvider()
-                newFixedLengthResponse(
-                    Response.Status.OK, "application/json; charset=utf-8", json,
-                )
+                try {
+                    val json = manifestProvider()
+                    newFixedLengthResponse(
+                        Response.Status.OK, "application/json; charset=utf-8", json,
+                    )
+                } catch (t: Throwable) {
+                    android.util.Log.e("SyncServer", "manifest 生成失败", t)
+                    newFixedLengthResponse(
+                        Response.Status.INTERNAL_ERROR,
+                        MIME_PLAINTEXT,
+                        "manifest error: " + (t.message ?: t.javaClass.simpleName),
+                    )
+                }
             }
 
             uri.startsWith("/apk/") -> {
