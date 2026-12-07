@@ -464,10 +464,6 @@ class SyncViewModel : ViewModel() {
         shareApkZip(context, pkgs)
     }
 
-    /** 勾选数量，供界面显示 */
-    val selectedKeysCount: Int
-        get() = selectedKeys.size
-
     fun clearError() {
         errorText = null
     }
@@ -486,6 +482,7 @@ class SyncViewModel : ViewModel() {
         private const val KEY_DEVICE_NAME = "device_name"
     }
 }
+
 
 
 

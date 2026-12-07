@@ -44,13 +44,10 @@ fun AppIcon(
     val cached = remember(packageName) { AppIconCache.getFromCache(packageName) }
     var bitmap by remember(packageName) { mutableStateOf(cached) }
 
-    if (cached == null) {
+    // 已知取不到图标的包直接跳过加载，避免每次滚到都重试一次
+    if (cached == null && !AppIconCache.isKnownFailed(packageName)) {
         LaunchedEffect(packageName) {
-            try {
-                bitmap = AppIconCache.loadIcon(context, packageName, sizePx)
-            } catch (_: Exception) {
-                // 加载失败就保持 null，显示占位方块
-            }
+            bitmap = AppIconCache.loadIcon(context, packageName, sizePx)
         }
     }
 

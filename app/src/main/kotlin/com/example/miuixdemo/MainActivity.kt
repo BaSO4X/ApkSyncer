@@ -67,9 +67,6 @@ import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -124,8 +121,6 @@ private fun SyncScreen() {
         vm.loadIgnoreRules(context)
         if (vm.apps.isEmpty()) vm.refreshApps(context)
     }
-
-    val timeFmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
@@ -310,8 +305,16 @@ private fun SyncScreen() {
 
                             if (vm.visibleItems.isEmpty()) {
                                 item(key = "diff_empty") {
+                                    val msg = when {
+                                        // 整个对比一条差异都没有
+                                        d.items.isEmpty() -> "两台设备的应用完全一致，没有差异。"
+                                        // 有差异，但当前分类下没有（含被忽略的情况）
+                                        vm.filter == DiffFilter.Ignored ->
+                                            "还没有忽略任何应用。\n在应用卡片下方点「忽略此机型」或「全部忽略」。"
+                                        else -> "这一分类下没有应用。"
+                                    }
                                     Text(
-                                        text = "这一分类下没有差异。",
+                                        text = msg,
                                         style = MiuixTheme.textStyles.body2,
                                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                         modifier = Modifier
@@ -354,6 +357,9 @@ private fun SyncScreen() {
                                         onUnignore = {
                                             vm.unignore(context, item.packageName)
                                         },
+                                        // 在「忽略」分类里不显示勾选框的选中交互意义，
+                                        // 但仍允许取消忽略
+                                        readOnlyIgnore = false,
                                     )
                                 }
                             }
@@ -372,6 +378,8 @@ private fun SyncScreen() {
         }
     }
 }
+
+
 
 
 
