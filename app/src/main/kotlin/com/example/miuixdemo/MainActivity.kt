@@ -145,8 +145,31 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val scrollBehavior = MiuixScrollBehavior()
 
-    // 排序菜单的展开状态（用 OverlayDialog 自建，才能加横线分隔）
-    var showSortDialog by remember { mutableStateOf(false) }
+    // 排序菜单：两个 DropdownEntry（组），组件会在组之间自动画 HorizontalDivider。
+    //   第 1 组：应用名 / 包名 / 安装时间 / 更新时间（单选，选中打勾）
+    //   第 2 组：倒序（开关）
+    val sortEntries = remember(vm.sortOrder, vm.sortReversed) {
+        listOf(
+            top.yukonga.miuix.kmp.basic.DropdownEntry(
+                items = SortOrder.entries.map { o ->
+                    top.yukonga.miuix.kmp.basic.DropdownItem(
+                        text = o.label,
+                        selected = vm.sortOrder == o,
+                        onClick = { vm.applySortOrder(o) },
+                    )
+                },
+            ),
+            top.yukonga.miuix.kmp.basic.DropdownEntry(
+                items = listOf(
+                    top.yukonga.miuix.kmp.basic.DropdownItem(
+                        text = "倒序",
+                        selected = vm.sortReversed,
+                        onClick = { vm.toggleSortReversed() },
+                    ),
+                ),
+            ),
+        )
+    }
     val listState = rememberLazyListState()
     val topBarBackdrop = rememberMiuixBlurBackdrop()
     val dark = isSystemInDarkTheme()
@@ -184,19 +207,12 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                         actions = {
                             // 只在对比阶段显示排序与全选，应用列表消失时按钮一起消失
                             if (vm.stage == UiStage.Compared) {
-                                // 排序按钮（放在全选左边）。
-                                // 用 OverlayIconDropdownMenu：Scaffold 托管、自带触感、
-                                // 自带展开状态，不用手动管 popup 生命周期。
-                                // 排序按钮：点击打开自建弹窗（能加横线）
-                                top.yukonga.miuix.kmp.glass.GlassIconButton(
-                                    onClick = {
-                                        haptic.performHapticFeedback(
-                                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
-                                        )
-                                        showSortDialog = true
-                                    },
-                                    inheritTopBarMaterial = false,
-                                    backdrop = renderedBackdrop,
+                                // 排序按钮：用上游 OverlayIconDropdownMenu。
+                                // 传多组 entries 时组件自动在组间插 HorizontalDivider，
+                                // 正好是「四项排序 / 横线 / 倒序」，且自带触感与展开状态。
+                                top.yukonga.miuix.kmp.menu.OverlayIconDropdownMenu(
+                                    entries = sortEntries,
+                                    collapseOnSelection = true,
                                 ) {
                                     Icon(
                                         imageVector = MiuixIcons.Sort,
@@ -265,306 +281,153 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                 }
             },
         ) { paddingValues ->
-            // ---------- 排序弹窗 ----------
-            // 用 OverlayDialog 自建，因为 DropdownEntry 不支持分隔线。
-            // 四项排序 + 一条横线 + 倒序，全部带触感。
-            if (showSortDialog) {
-                top.yukonga.miuix.kmp.overlay.OverlayDialog(
-                    show = showSortDialog,
-                    onDismissRequest = { showSortDialog = false },
-                    title = "排序",
-                ) {
-                    Column {
-                        SortOrder.entries.forEach { o ->
-                            val selected = vm.sortOrder == o
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        haptic.performHapticFeedback(
-                                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
-                                        )
-                                        vm.applySortOrder(o)
-                                        showSortDialog = false
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = o.label,
-                                        style = MiuixTheme.textStyles.main,
-                                        color = if (selected) {
-                                            MiuixTheme.colorScheme.primary
-                                        } else {
-                                            MiuixTheme.colorScheme.onSurface
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    if (selected) {
-                                        Icon(
-                                            imageVector = MiuixIcons.Ok,
-                                            contentDescription = null,
-                                            tint = MiuixTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // 横线分隔：排序项 / 倒序 之间
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp)
-                                .height(1.dp)
-                                .background(MiuixTheme.colorScheme.dividerLine),
-                        )
-
-                        // 倒序开关
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-                                .clickable {
-                                    haptic.performHapticFeedback(
-                                        androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
-                                    )
-                                    vm.toggleSortReversed()
-                                    showSortDialog = false
-                                }
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "倒序",
-                                    style = MiuixTheme.textStyles.main,
-                                    color = if (vm.sortReversed) {
-                                        MiuixTheme.colorScheme.primary
-                                    } else {
-                                        MiuixTheme.colorScheme.onSurface
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (vm.sortReversed) {
-                                    Icon(
-                                        imageVector = MiuixIcons.Ok,
-                                        contentDescription = null,
-                                        tint = MiuixTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
+            // 结构：顶层 HorizontalPager，每一页是一个独立 LazyColumn，
+            // 每个 LazyColumn 的第一个 item 都是「快照卡片 + 筛选 Tab」。
+            //
+            // 这样做的原因：头部必须跟着列表一起滚出屏幕。
+            // 如果把头部放在 pager 外面固定住，往下滑时它会一直卡在顶部。
+            if (vm.stage == UiStage.Compared) {
+            val pagerState = rememberPagerState(
+                initialPage = DiffFilter.entries.indexOf(vm.filter).coerceAtLeast(0),
+                pageCount = { DiffFilter.entries.size },
+            )
+            // pager 与筛选状态双向同步
+            LaunchedEffect(pagerState.currentPage) {
+                val target = DiffFilter.entries.getOrNull(pagerState.currentPage)
+                if (target != null && target != vm.filter) {
+                    vm.applyFilter(target)
                 }
             }
-            // 固定头部（快照卡片 + 筛选 Tab），下方是可左右滑动的分页列表。
-            // 用 HorizontalPager 让每个分类独立一页，能横滑、也有边界回弹。
-            Column(
+            LaunchedEffect(vm.filter) {
+                val target = DiffFilter.entries.indexOf(vm.filter)
+                if (target >= 0 && target != pagerState.currentPage) {
+                    pagerState.animateScrollToPage(target)
+                }
+            }
+
+            HorizontalPager(
+                state = pagerState,
                 modifier = Modifier
                     .fillMaxSize()
                     .layerBackdrop(topBarBackdrop),
-            ) {
-                // ---------- 固定头部 ----------
-                Column(
-                    modifier = Modifier.padding(
-                        start = horizontalSafeInsets.calculateStartPadding(layoutDirection),
-                        end = horizontalSafeInsets.calculateEndPadding(layoutDirection),
-                    ),
-                ) {
-                    Spacer(Modifier.height(paddingValues.calculateTopPadding()))
-                    SnapshotCard(
-                        deviceName = vm.deviceName,
-                        sourceDeviceName = vm.diff?.remoteDevice ?: "",
-                        onExport = {
-                            onStartSharing()
-                            vm.exportSnapshot(context)
-                        },
-                        onScan = { vm.scanMiShare(context) },
-                    )
-                    if (vm.stage == UiStage.Compared) {
-                        FilterCard(
-                            current = vm.filter,
-                            counts = vm.countsPerFilter(),
-                            onSelect = { f: DiffFilter -> vm.applyFilter(f) },
+                pageContent = { page ->
+                    val pageFilter = DiffFilter.entries.getOrNull(page) ?: DiffFilter.All
+                    val itemsForPage = remember(
+                        vm.ignoreVersion,
+                        vm.diff,
+                        vm.sortOrder,
+                        vm.sortReversed,
+                        page,
+                    ) {
+                        val d = vm.diff ?: return@remember emptyList()
+                        com.example.miuixdemo.data.ManifestDiff.apply(
+                            items = d.items,
+                            filter = pageFilter,
+                            order = vm.sortOrder,
+                            reversed = vm.sortReversed,
+                            ignoredPackages = com.example.miuixdemo.data.IgnoreStore.allIgnoredPackages(),
                         )
                     }
-                }
-
-                // ---------- 分页列表 ----------
-                if (vm.stage == UiStage.Compared) {
-                    val pagerState = rememberPagerState(
-                        initialPage = DiffFilter.entries.indexOf(vm.filter).coerceAtLeast(0),
-                        pageCount = { DiffFilter.entries.size },
-                    )
-                    // pager 与筛选状态双向同步
-                    LaunchedEffect(pagerState.currentPage) {
-                        val target = DiffFilter.entries.getOrNull(pagerState.currentPage)
-                        if (target != null && target != vm.filter) {
-                            vm.applyFilter(target)
-                        }
-                    }
-                    LaunchedEffect(vm.filter) {
-                        val target = DiffFilter.entries.indexOf(vm.filter)
-                        if (target >= 0 && target != pagerState.currentPage) {
-                            pagerState.animateScrollToPage(target)
-                        }
-                    }
-
-                    HorizontalPager(
-                        state = pagerState,
-                        modifier = Modifier.fillMaxSize(),
-                        pageContent = { page ->
-                            val pageFilter = DiffFilter.entries[page]
-                            val itemsForPage = remember(vm.ignoreVersion, vm.diff, vm.sortOrder, vm.sortReversed, page) {
-                                val d = vm.diff ?: return@remember emptyList()
-                                com.example.miuixdemo.data.ManifestDiff.apply(
-                                    items = d.items,
-                                    filter = pageFilter,
-                                    order = vm.sortOrder,
-                                    reversed = vm.sortReversed,
-                                    ignoredPackages = com.example.miuixdemo.data.IgnoreStore.allIgnoredPackages(),
-                                )
-                            }
-                            val pageListState = rememberLazyListState()
-                            LazyColumn(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .scrollEndHaptic()
-                                    .overScrollVertical()
-                                    .nestedScroll(scrollBehavior.nestedScrollConnection),
-                                state = pageListState,
-                                contentPadding = PaddingValues(
-                                    start = horizontalSafeInsets.calculateStartPadding(layoutDirection),
-                                    end = horizontalSafeInsets.calculateEndPadding(layoutDirection),
-                                    top = 8.dp,
-                                    bottom = paddingValues.calculateBottomPadding() + 96.dp,
-                                ),
-                                overscrollEffect = null,
-                            ) {
-                                if (itemsForPage.isEmpty()) {
-                                    item(key = "empty_$page") {
-                                        val msg = when {
-                                            (vm.diff?.items?.isEmpty() ?: true) ->
-                                                "两台设备的应用完全一致，没有差异。"
-                                            pageFilter == DiffFilter.Ignored ->
-                                                "还没有忽略任何应用。\n在应用卡片下方点「忽略此机型」或「全部忽略」。"
-                                            else -> "这一分类下没有应用。"
-                                        }
-                                        Text(
-                                            text = msg,
-                                            style = MiuixTheme.textStyles.body2,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 16.dp, vertical = 24.dp),
-                                        )
-                                    }
-                                } else {
-                                    items(
-                                        items = itemsForPage,
-                                        key = { it.packageName + it.kind.name },
-                                    ) { item ->
-                                        val tagIsLocal = item.kind == DiffKind.OnlyLocal ||
-                                            item.kind == DiffKind.LocalNewer
-                                        // 只有「全部」和「忽略」显示分类标签，
-                                        // 其他分类本身已按类型过滤，标签是冗余
-                                        val tag = when (pageFilter) {
-                                            DiffFilter.All, DiffFilter.Ignored -> when (item.kind) {
-                                                DiffKind.OnlyLocal -> "本机独有"
-                                                DiffKind.OnlyRemote -> "对方独有"
-                                                DiffKind.LocalNewer -> "本机版本更高"
-                                                DiffKind.RemoteNewer -> "对方版本更高"
-                                            }
-                                            else -> ""
-                                        }
-                                        val kind = vm.ignoreKindOf(item.packageName)
-                                        DiffAppCard(
-                                            label = item.label,
-                                            packageName = item.packageName,
-                                            localVersion = item.localVersionText,
-                                            remoteVersion = item.remoteVersionText,
-                                            tagText = tag,
-                                            tagIsLocal = tagIsLocal,
-                                            selected = vm.isSelected(item),
-                                            onToggle = { vm.toggleSelect(item) },
-                                            ignoreKind = kind,
-                                            ignoreDevices = vm.ignoreDevicesOf(item.packageName),
-                                            remoteDeviceName = vm.diff?.remoteDevice,
-                                            onIgnoreGlobal = {
-                                                vm.ignoreGlobally(context, item.packageName)
-                                            },
-                                            onIgnoreDevice = {
-                                                vm.ignoreForCurrentDevice(context, item.packageName)
-                                            },
-                                            onUnignore = {
-                                                vm.unignore(context, item.packageName)
-                                            },
-                                        )
-                                    }
-                                }
-                                item(key = "bottom_$page") {
-                                    Spacer(
-                                        Modifier
-                                            .height(24.dp)
-                                            .navigationBarsPadding(),
-                                    )
-                                }
-                            }
-                        },
-                    )
-                } else {
-                    // 未对比阶段：只有快照卡片和清单文件列表
+                    val pageListState = rememberLazyListState()
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxSize()
                             .scrollEndHaptic()
                             .overScrollVertical()
                             .nestedScroll(scrollBehavior.nestedScrollConnection),
-                        state = listState,
+                        state = pageListState,
                         contentPadding = PaddingValues(
                             start = horizontalSafeInsets.calculateStartPadding(layoutDirection),
                             end = horizontalSafeInsets.calculateEndPadding(layoutDirection),
+                            top = paddingValues.calculateTopPadding(),
                             bottom = paddingValues.calculateBottomPadding() + 96.dp,
                         ),
                         overscrollEffect = null,
                     ) {
-                        if (vm.manifests.isNotEmpty()) {
-                            item(key = "manifest_title") {
-                                SmallTitle(text = "扫描到的快照（${vm.manifests.size}）")
-                            }
-                            items(vm.manifests, key = { it.path }) { f ->
-                                ManifestFileCard(
-                                    fileName = f.name,
-                                    sizeText = f.sizeText,
-                                    timeText = f.modifiedTime,
-                                    onCompare = { vm.compareWith(context, f) },
-                                )
-                            }
-                        } else if (vm.stage == UiStage.Scanned) {
-                            item(key = "manifest_empty") {
-                                Card(
+                        // ---------- 头部（随列表滚动） ----------
+                        item(key = "snapshot_$page") {
+                            SnapshotCard(
+                                deviceName = vm.deviceName,
+                                sourceDeviceName = vm.diff?.remoteDevice ?: "",
+                                onExport = {
+                                    onStartSharing()
+                                    vm.exportSnapshot(context)
+                                },
+                                onScan = { vm.scanMiShare(context) },
+                            )
+                        }
+                        item(key = "filter_$page") {
+                            FilterCard(
+                                current = vm.filter,
+                                counts = vm.countsPerFilter(),
+                                onSelect = { f: DiffFilter -> vm.applyFilter(f) },
+                            )
+                        }
+
+                        // ---------- 列表 ----------
+                        if (itemsForPage.isEmpty()) {
+                            item(key = "empty_$page") {
+                                val msg = when {
+                                    (vm.diff?.items?.isEmpty() ?: true) ->
+                                        "两台设备的应用完全一致，没有差异。"
+                                    pageFilter == DiffFilter.Ignored ->
+                                        "还没有忽略任何应用。\n在应用卡片下方点「忽略此机型」或「全部忽略」。"
+                                    else -> "这一分类下没有应用。"
+                                }
+                                Text(
+                                    text = msg,
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 12.dp),
-                                    insideMargin = PaddingValues(16.dp),
-                                    colors = CardDefaults.defaultColors(
-                                        color = com.example.miuixdemo.ui.CardBackground,
-                                    ),
-                                ) {
-                                    Text(
-                                        text = "MiShare 里还没有快照文件。\n\n" +
-                                            "让对方在另一台手机上点「导出快照」，" +
-                                            "用互传发过来后，再点一次「扫描快照」。",
-                                        style = MiuixTheme.textStyles.body2,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    )
+                                        .padding(horizontal = 16.dp, vertical = 24.dp),
+                                )
+                            }
+                        } else {
+                            items(
+                                items = itemsForPage,
+                                key = { it.packageName + it.kind.name },
+                            ) { item ->
+                                val tagIsLocal = item.kind == DiffKind.OnlyLocal ||
+                                    item.kind == DiffKind.LocalNewer
+                                // 只有「全部」和「忽略」显示分类标签，
+                                // 其他分类本身已按类型过滤，标签是冗余
+                                val tag = when (pageFilter) {
+                                    DiffFilter.All, DiffFilter.Ignored -> when (item.kind) {
+                                        DiffKind.OnlyLocal -> "本机独有"
+                                        DiffKind.OnlyRemote -> "对方独有"
+                                        DiffKind.LocalNewer -> "本机版本更高"
+                                        DiffKind.RemoteNewer -> "对方版本更高"
+                                    }
+                                    else -> ""
                                 }
+                                val kind = vm.ignoreKindOf(item.packageName)
+                                DiffAppCard(
+                                    label = item.label,
+                                    packageName = item.packageName,
+                                    localVersion = item.localVersionText,
+                                    remoteVersion = item.remoteVersionText,
+                                    tagText = tag,
+                                    tagIsLocal = tagIsLocal,
+                                    selected = vm.isSelected(item),
+                                    onToggle = { vm.toggleSelect(item) },
+                                    ignoreKind = kind,
+                                    ignoreDevices = vm.ignoreDevicesOf(item.packageName),
+                                    remoteDeviceName = vm.diff?.remoteDevice,
+                                    onIgnoreGlobal = {
+                                        vm.ignoreGlobally(context, item.packageName)
+                                    },
+                                    onIgnoreDevice = {
+                                        vm.ignoreForCurrentDevice(context, item.packageName)
+                                    },
+                                    onUnignore = {
+                                        vm.unignore(context, item.packageName)
+                                    },
+                                )
                             }
                         }
-                        item(key = "bottom_spacer") {
+
+                        item(key = "bottom_$page") {
                             Spacer(
                                 Modifier
                                     .height(24.dp)
@@ -572,13 +435,83 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                             )
                         }
                     }
+                },
+            )
+        }
+    }
+            } else {
+                // 未对比阶段：只显示快照卡片 + MiShare 清单文件列表
+                val plainListState = rememberLazyListState()
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .layerBackdrop(topBarBackdrop)
+                        .scrollEndHaptic()
+                        .overScrollVertical()
+                        .nestedScroll(scrollBehavior.nestedScrollConnection),
+                    state = plainListState,
+                    contentPadding = PaddingValues(
+                        start = horizontalSafeInsets.calculateStartPadding(layoutDirection),
+                        end = horizontalSafeInsets.calculateEndPadding(layoutDirection),
+                        top = paddingValues.calculateTopPadding(),
+                        bottom = paddingValues.calculateBottomPadding() + 96.dp,
+                    ),
+                    overscrollEffect = null,
+                ) {
+                    item(key = "snapshot_plain") {
+                        SnapshotCard(
+                            deviceName = vm.deviceName,
+                            sourceDeviceName = vm.diff?.remoteDevice ?: "",
+                            onExport = {
+                                onStartSharing()
+                                vm.exportSnapshot(context)
+                            },
+                            onScan = { vm.scanMiShare(context) },
+                        )
+                    }
+                    if (vm.manifests.isNotEmpty()) {
+                        item(key = "manifest_title") {
+                            SmallTitle(text = "扫描到的快照（${vm.manifests.size}）")
+                        }
+                        items(vm.manifests, key = { it.path }) { f ->
+                            ManifestFileCard(
+                                fileName = f.name,
+                                sizeText = f.sizeText,
+                                timeText = f.modifiedTime,
+                                onCompare = { vm.compareWith(context, f) },
+                            )
+                        }
+                    } else if (vm.stage == UiStage.Scanned) {
+                        item(key = "manifest_empty") {
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
+                                insideMargin = PaddingValues(16.dp),
+                                colors = CardDefaults.defaultColors(
+                                    color = com.example.miuixdemo.ui.CardBackground,
+                                ),
+                            ) {
+                                Text(
+                                    text = "MiShare 里还没有快照文件。\n\n" +
+                                        "让对方在另一台手机上点「导出快照」，" +
+                                        "用互传发过来后，再点一次「扫描快照」。",
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                        }
+                    }
+                    item(key = "bottom_plain") {
+                        Spacer(
+                            Modifier
+                                .height(24.dp)
+                                .navigationBarsPadding(),
+                        )
+                    }
                 }
             }
         }
     }
 }
-
-
-
-
 
