@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -387,6 +388,9 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                 // pagerState / pageListStates 已在函数开头创建（顶栏要用它们算 isContentScrolled），
                 // 这里不能再 remember 一次，否则会拿到两个互不相干的实例。
                 val pagerScope = androidx.compose.runtime.rememberCoroutineScope()
+                // 记录上一次落定的页面，用来把滚动位置从旧页搬到新页。
+                // 初始 -1 表示还没有落定过任何页。
+                val lastSyncedPage = remember { mutableIntStateOf(-1) }
                 // ⚠️ pager 与 filter 只能单向同步，不能双向互相驱动。
                 //
                 // 之前的写法是两段 LaunchedEffect 互相触发：
@@ -405,6 +409,34 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                 LaunchedEffect(pagerState.settledPage) {
                     val target = DiffFilter.entries.getOrNull(pagerState.settledPage)
                     if (target != null && target != vm.filter) vm.applyFilter(target)
+                }
+
+                // 切换分类时，新列表继承上一个列表的纵向滚动位置。
+                //
+                // 目的：切过去的一瞬间，头部（快照大卡片 + 筛选栏）停在和切换前
+                // 完全一样的位置，不会因为新列表还在顶部而突然「弹回去」或「弹出来」。
+                // 之后新列表照常跟随手指滚动。
+                //
+                // 做法：记住上一次落定的页面，页面一变就把「源页」的
+                // firstVisibleItemIndex / firstVisibleItemScrollOffset
+                // 原样搬到「目标页」，用 scrollToItem（无动画）落地，
+                // 保证这一帧就已经在对的位置，看不到跳变。
+                LaunchedEffect(pagerState.settledPage) {
+                    val to = pagerState.settledPage.coerceIn(0, pageListStates.lastIndex)
+                    val from = lastSyncedPage.intValue
+                    if (to == from) return@LaunchedEffect
+                    lastSyncedPage.intValue = to
+                    if (from < 0) return@LaunchedEffect
+                    val src = pageListStates[from]
+                    val dst = pageListStates[to]
+                    // 源页还在顶部（没滚过）时无需搬运，避免多余的一次滚动。
+                    if (src.firstVisibleItemIndex == 0 && src.firstVisibleItemScrollOffset == 0) {
+                        return@LaunchedEffect
+                    }
+                    dst.scrollToItem(
+                        index = src.firstVisibleItemIndex,
+                        scrollOffset = src.firstVisibleItemScrollOffset,
+                    )
                 }
 
                 // 每页独立列表状态已提升到 pager 外（函数开头）。
