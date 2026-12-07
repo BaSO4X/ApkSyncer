@@ -9,7 +9,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
-import top.yukonga.miuix.kmp.icon.extended.Ok
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Box
@@ -70,11 +69,20 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import androidx.compose.ui.geometry.Rect
 import top.yukonga.miuix.kmp.glass.GlassFloatingActionButton
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassIconDropdownMenu
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.glass.glassPopupAnchor
+import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
+import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Sort
-import top.yukonga.miuix.kmp.icon.extended.SelectAll
-import top.yukonga.miuix.kmp.icon.extended.Share
+// rc05 删掉了 MiuixIcons.Regular / Glass 命名空间，extended 粗图标整体退役，
+// 图标统一走 top.yukonga.miuix.kmp.icon.symbol 下的 MiuixIcons.Symbol.*（VariableSymbol）。
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.SelectAll
+import top.yukonga.miuix.kmp.icon.symbol.Share
+import top.yukonga.miuix.kmp.icon.symbol.Sort1
+import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
@@ -175,6 +183,10 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
     val dark = isSystemInDarkTheme()
     val glassStyle = GlassDefaults.style(dark)
 
+    // OS4 排序菜单：GlassIconDropdownMenu 要调用方自己持有展开状态和锚点。
+    var sortMenuOpen by remember { mutableStateOf(false) }
+    val sortAnchor = rememberGlassPopupAnchor()
+
     val horizontalSafeInsets = WindowInsets.safeDrawing
         .only(WindowInsetsSides.Horizontal)
         .asPaddingValues()
@@ -207,36 +219,66 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                         actions = {
                             // 只在对比阶段显示排序与全选，应用列表消失时按钮一起消失
                             if (vm.stage == UiStage.Compared) {
-                                // 排序按钮：用上游 OverlayIconDropdownMenu。
-                                // 传多组 entries 时组件自动在组间插 HorizontalDivider，
-                                // 正好是「四项排序 / 横线 / 倒序」，且自带触感与展开状态。
-                                top.yukonga.miuix.kmp.menu.OverlayIconDropdownMenu(
-                                    entries = sortEntries,
-                                    collapseOnSelection = true,
-                                ) {
-                                    Icon(
-                                        imageVector = MiuixIcons.Sort,
-                                        contentDescription = "排序",
-                                        tint = MiuixTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(24.dp),
+                                // 排序按钮 —— OS4 Glass 版。
+                                // 旧写法 OverlayIconDropdownMenu 是 OS3 的窗口弹层（白底方角菜单），
+                                // 现在换成 GlassIconDropdownMenu：玻璃材质、从按钮位置缩放展开，
+                                // 需要在同一个 BoxScope 里并手动管理 show 状态 + anchor。
+                                Box {
+                                    GlassIconButton(
+                                        onClick = {
+                                            haptic.performHapticFeedback(
+                                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
+                                            )
+                                            sortMenuOpen = true
+                                        },
+                                        backdrop = renderedBackdrop,
+                                        modifier = Modifier.glassPopupAnchor(
+                                            anchor = sortAnchor,
+                                            cornerRadius = 22.dp,
+                                        ),
+                                    ) {
+                                        Symbol(
+                                            symbol = MiuixIcons.Symbol.Sort1,
+                                            contentDescription = "排序",
+                                            tint = MiuixTheme.colorScheme.onSurface,
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .glassPopupAnchorContent(sortAnchor),
+                                        )
+                                    }
+                                    GlassIconDropdownMenu(
+                                        show = sortMenuOpen,
+                                        onDismissRequest = { sortMenuOpen = false },
+                                        anchor = sortAnchor,
+                                        anchorContent = {
+                                            Symbol(
+                                                symbol = MiuixIcons.Symbol.Sort1,
+                                                contentDescription = null,
+                                                tint = MiuixTheme.colorScheme.onSurface,
+                                                modifier = Modifier.size(24.dp),
+                                            )
+                                        },
+                                        entries = sortEntries,
+                                        backdrop = renderedBackdrop,
+                                        collapseOnSelection = true,
                                     )
                                 }
-                                // 全选
-                                top.yukonga.miuix.kmp.glass.GlassIconButton(
+
+                                // 全选 —— OS4 Glass 版，图标换成 Symbol 变量图标。
+                                GlassIconButton(
                                     onClick = {
                                         haptic.performHapticFeedback(
                                             androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
                                         )
                                         vm.toggleSelectAllVisible()
                                     },
-                                    inheritTopBarMaterial = false,
                                     backdrop = renderedBackdrop,
                                 ) {
-                                    Icon(
-                                        imageVector = if (vm.allVisibleSelected) {
-                                            MiuixIcons.SelectAll
+                                    Symbol(
+                                        symbol = if (vm.allVisibleSelected) {
+                                            MiuixIcons.Symbol.Ok
                                         } else {
-                                            MiuixIcons.SelectAll
+                                            MiuixIcons.Symbol.SelectAll
                                         },
                                         contentDescription = if (vm.allVisibleSelected) "取消全选" else "全选",
                                         tint = MiuixTheme.colorScheme.onSurface,
@@ -271,12 +313,12 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = MiuixIcons.Share,
-                            contentDescription = "发送 APK",
-                            tint = MiuixTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(24.dp),
-                        )
+                                Symbol(
+                                    symbol = MiuixIcons.Symbol.Share,
+                                    contentDescription = "发送 APK",
+                                    tint = MiuixTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(24.dp),
+                                )
                     }
                 }
             },
@@ -453,6 +495,11 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                             current = vm.filter,
                             counts = vm.countsPerFilter(),
                             onSelect = { f: DiffFilter -> vm.applyFilter(f) },
+                            backdrop = topBarBackdrop,
+                            style = glassStyle,
+                            // 头部还完整露在顶栏下方时给 0：玻璃轨道不画材质，
+                            // 只留静止态的胶囊；滚进顶栏下面之后才真正上材质。
+                            surfaceAlpha = if (isContentScrolled) 1f else 0f,
                         )
                     }
                 }

@@ -427,47 +427,53 @@ fun ManifestFileCard(
 }
 
 /**
- * 筛选卡片 —— 用上游 demo 的 TabRowWithContour。
+ * 筛选栏 —— OS4 Glass 版。
  *
- * 严格按图片样式：一条带轮廓的胶囊条，选中的那块有白色底和圆角。
- * 六个分类平铺，不显示数量（之前写「全部 123」那样，按需求去掉了）。
- * 点击带 SegmentTick 触感。
+ * 之前是 OS3 样式：白卡片 + TabRowWithContour（带轮廓的胶囊条，选中块白底）。
+ * 现在换成 GlassSegmentedTabRow：玻璃材质轨道 + 可拖拽的指示器，
+ * 所以外层不再套 Card（玻璃要直接采样页面背景，套一层白卡会把采样挡死）。
+ *
+ * 关键点：
+ *   - backdrop 必须传列表所用的同一个 backdrop，玻璃才能采到列表内容；
+ *   - 只有内容滚到顶栏下面时才把 surfaceAlpha 拉到 1，否则在静止态给 0，
+ *     这是迁移指南第 3 节 TabRow 那一行的要求，避免顶栏下方凭空多一块毛玻璃。
+ *   - GlassSegmentedTabRow 的 backdrop 是非空类型，没有模糊时不能传 null，
+ *     只能靠在调用处整体不渲染来处理降级。
  */
 @Composable
 fun FilterCard(
     current: DiffFilter,
     counts: Map<DiffFilter, Int>,
     onSelect: (DiffFilter) -> Unit,
+    backdrop: top.yukonga.miuix.kmp.blur.Backdrop,
+    surfaceAlpha: Float = 1f,
+    style: top.yukonga.miuix.kmp.material.GlassStyle =
+        top.yukonga.miuix.kmp.material.GlassDefaults.Style,
 ) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val tabs = remember { DiffFilter.entries.map { it.label } }
-    val listState = rememberLazyListState()
 
-    Card(
+    top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow(
+        tabs = tabs,
+        selectedIndex = DiffFilter.entries.indexOf(current).coerceAtLeast(0),
+        onSelect = { index ->
+            DiffFilter.entries.getOrNull(index)?.let { target ->
+                if (target != current) {
+                    haptic.performHapticFeedback(
+                        androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
+                    )
+                    onSelect(target)
+                }
+            }
+        },
+        backdrop = backdrop,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .padding(bottom = 8.dp),
-        insideMargin = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-        colors = CardDefaults.defaultColors(color = CardBackground),
-    ) {
-        top.yukonga.miuix.kmp.basic.TabRowWithContour(
-            tabs = tabs,
-            selectedTabIndex = DiffFilter.entries.indexOf(current),
-            onTabSelected = { index ->
-                DiffFilter.entries.getOrNull(index)?.let { target ->
-                    if (target != current) {
-                        haptic.performHapticFeedback(
-                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
-                        )
-                        onSelect(target)
-                    }
-                }
-            },
-            listState = listState,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
+        style = style,
+        surfaceAlpha = surfaceAlpha,
+    )
 }
 /**
  * 排序卡片 —— 严格按图片样式。

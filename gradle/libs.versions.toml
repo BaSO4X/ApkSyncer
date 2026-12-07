@@ -1,9 +1,14 @@
 [versions]
 agp = "9.5.2"
-kotlin = "2.4.21"
+# rc05 的 AAR 用 Kotlin 2.5.0 编译，stdlib 依赖也钉在 2.5.0，
+# 项目侧必须跟着上到 2.5.0，否则元数据版本不匹配。
+kotlin = "2.5.0"
 activityCompose = "1.13.0"
 kotlinxCoroutines = "1.11.0"
-miuix = "0.9.5-beta03"
+# 主体模块（ui/material/blur/glass/preference）最新是 0.9.5-rc05。
+miuix = "0.9.5-rc05"
+# 两个图标模块停更在 rc02，没有 rc05 版本，必须单独钉住。
+miuixIcons = "0.9.5-rc02"
 coreKtx = "1.19.1"
 lifecycle = "2.9.4"
 
@@ -18,11 +23,12 @@ miuix-ui-android = { module = "top.yukonga.miuix.kmp:miuix-ui-android", version.
 miuix-material-android = { module = "top.yukonga.miuix.kmp:miuix-material-android", version.ref = "miuix" }
 miuix-blur-android = { module = "top.yukonga.miuix.kmp:miuix-blur-android", version.ref = "miuix" }
 miuix-glass-android = { module = "top.yukonga.miuix.kmp:miuix-glass-android", version.ref = "miuix" }
-miuix-glass-icons-android = { module = "top.yukonga.miuix.kmp:miuix-glass-icons-android", version.ref = "miuix" }
-miuix-icons-android = { module = "top.yukonga.miuix.kmp:miuix-icons-android", version.ref = "miuix" }
 miuix-preference-android = { module = "top.yukonga.miuix.kmp:miuix-preference-android", version.ref = "miuix" }
+
+# 图标：rc02 的 extended 粗图标 + rc05 的 Symbol 变量图标，两套都在用。
+miuix-icons-android = { module = "top.yukonga.miuix.kmp:miuix-icons-android", version.ref = "miuixIcons" }
+miuix-icons-symbol-android = { module = "top.yukonga.miuix.kmp:miuix-icons-symbol-android", version.ref = "miuix" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
-

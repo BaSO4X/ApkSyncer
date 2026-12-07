@@ -46,9 +46,13 @@ dependencies {
     implementation(libs.miuix.material.android)
     implementation(libs.miuix.blur.android)
     implementation(libs.miuix.glass.android)
-    implementation(libs.miuix.glass.icons.android)
-    implementation(libs.miuix.icons.android)
     implementation(libs.miuix.preference.android)
+
+    // 图标分两套：
+    //   extended 粗图标（MiuixIcons.Sort 这类）来自 miuix-icons，只出到 rc02；
+    //   Symbol 变量图标（MiuixIcons.Symbol.*）来自 miuix-icons-symbol，跟着 rc05 走。
+    implementation(libs.miuix.icons.android)
+    implementation(libs.miuix.icons.symbol.android)
 
     implementation(libs.activity.compose)
     implementation(libs.kotlinx.coroutines.android)
