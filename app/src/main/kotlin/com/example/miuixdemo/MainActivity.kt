@@ -81,7 +81,6 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 // rc05 删掉了 MiuixIcons.Regular / Glass 命名空间，extended 粗图标整体退役，
 // 图标统一走 top.yukonga.miuix.kmp.icon.symbol 下的 MiuixIcons.Symbol.*（VariableSymbol），
 // 在 Icon(imageVector = ...) 场景用 .toImageVector() 转成 ImageVector。
-import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.SelectAll
 import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.icon.symbol.Sort1
@@ -209,7 +208,6 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
             ),
         )
     }
-    val listState = rememberLazyListState()
     val topBarBackdrop = rememberMiuixBlurBackdrop()
     val dark = isSystemInDarkTheme()
     val glassStyle = GlassDefaults.style(dark)
@@ -218,13 +216,33 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
     // 结构和官方 MainPageMenuState 一致。
     val menuState = rememberTopBarMenuState()
 
+    // ---- 列表状态必须提到这里 ----
+    // 之前这里是一个孤立、从未绑定到任何 LazyColumn 的 rememberLazyListState()，
+    // 而真正在滚的是下面 pager 里的 pageListStates / 非对比态的 plainListState。
+    // 结果 isContentScrolled 恒为 false，而 GlassTopAppBar 内部是
+    // floating = contentScrolled，顶栏按钮永远进不了悬浮态 —— 这就是按钮不悬浮的根因。
+    val pagerState = rememberPagerState(
+        initialPage = DiffFilter.entries.indexOf(vm.filter).coerceAtLeast(0),
+        pageCount = { DiffFilter.entries.size },
+    )
+    val pageListStates = remember {
+        List(DiffFilter.entries.size) { LazyListState() }
+    }
+    val plainListState = rememberLazyListState()
+
+    val activeListState = if (vm.stage == UiStage.Compared) {
+        pageListStates[pagerState.currentPage.coerceIn(0, pageListStates.lastIndex)]
+    } else {
+        plainListState
+    }
+
     val horizontalSafeInsets = WindowInsets.safeDrawing
         .only(WindowInsetsSides.Horizontal)
         .asPaddingValues()
     val layoutDirection = LayoutDirection.Ltr
 
-    val isContentScrolled by remember {
-        derivedStateOf { listState.canScrollBackward }
+    val isContentScrolled by remember(activeListState) {
+        derivedStateOf { activeListState.canScrollBackward }
     }
 
     LaunchedEffect(Unit) {
@@ -282,7 +300,9 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                                     )
                                 }
                                 Spacer(Modifier.width(8.dp))
-                                // 全选：官方这里是「更多」三点，功能换成本项目的全选/取消全选
+                                // 全选：图标始终是 SelectAll，选中时把 tint 换成主色（蓝）。
+                                // OS4 的标准做法是「图标本身变主题色」而不是换成一个对号，
+                                // 之前会跳成 Ok 图标，是因为把状态表达成了换图标。
                                 GlassIconButton(
                                     onClick = {
                                         haptic.performHapticFeedback(
@@ -297,12 +317,13 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                                     ),
                                 ) {
                                     Icon(
-                                        imageVector = if (vm.allVisibleSelected) {
-                                            MiuixIcons.Symbol.Ok.toImageVector()
-                                        } else {
-                                            MiuixIcons.Symbol.SelectAll.toImageVector()
-                                        },
+                                        imageVector = MiuixIcons.Symbol.SelectAll.toImageVector(),
                                         contentDescription = if (vm.allVisibleSelected) "取消全选" else "全选",
+                                        tint = if (vm.allVisibleSelected) {
+                                            MiuixTheme.colorScheme.primary
+                                        } else {
+                                            MiuixTheme.colorScheme.onSurface
+                                        },
                                         modifier = Modifier
                                             .size(28.dp)
                                             .glassPopupAnchorContent(menuState.selectAllAnchor),
@@ -352,10 +373,8 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
             // 这样做的原因：头部必须跟着列表一起滚出屏幕。
             // 如果把头部放在 pager 外面固定住，往下滑时它会一直卡在顶部。
             if (vm.stage == UiStage.Compared) {
-                val pagerState = rememberPagerState(
-                    initialPage = DiffFilter.entries.indexOf(vm.filter).coerceAtLeast(0),
-                    pageCount = { DiffFilter.entries.size },
-                )
+                // pagerState / pageListStates 已在函数开头创建（顶栏要用它们算 isContentScrolled），
+                // 这里不能再 remember 一次，否则会拿到两个互不相干的实例。
                 LaunchedEffect(pagerState.currentPage) {
                     val target = DiffFilter.entries.getOrNull(pagerState.currentPage)
                     if (target != null && target != vm.filter) vm.applyFilter(target)
@@ -367,13 +386,10 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                     }
                 }
 
-                // 每页独立列表状态，提升到 pager 外。
+                // 每页独立列表状态已提升到 pager 外（函数开头）。
                 // 头部（快照卡片 + 筛选 Tab）覆盖在 pager 之上：
                 //   - 横向切页时它不动（不随 page 变化）
                 //   - 纵向滚动时按当前页的滚动量上移，最终滚出屏幕
-                val pageListStates = remember {
-                    List(DiffFilter.entries.size) { LazyListState() }
-                }
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 val headHeightPx = remember { mutableStateOf(0f) }
                 val headHeightDp = with(density) { (headHeightPx.value / this.density).dp }
@@ -528,7 +544,7 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                 }
             } else {
                 // 未对比阶段：只显示快照卡片 + MiShare 清单文件列表
-                val plainListState = rememberLazyListState()
+                // plainListState 已在函数开头创建，顶栏靠它算 isContentScrolled。
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
