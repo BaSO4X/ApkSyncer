@@ -393,33 +393,18 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                 // 记录上一次落定的页面，用来把滚动位置从旧页搬到新页。
                 // 初始 -1 表示还没有落定过任何页。
                 val lastSyncedPage = remember { mutableIntStateOf(-1) }
-                // ⚠️ pager 与 filter 只能单向同步，不能双向互相驱动。
-                //
-                // 之前的写法是两段 LaunchedEffect 互相触发：
-                //   currentPage 变了 -> applyFilter -> filter 变了 -> animateScrollToPage
-                // 点一下筛选栏，onSelect 先改 filter，B 启动滚动动画；
-                // 动画途 currentPage 逐帧变化，又反复触发 A 改 filter，
-                // B 于是被反复打断重启，动画永远走不完 ——
-                // 表现就是页面卡在两页中间，左右内容同时露出来，
-                // 但选中态停在目标那页。log 里没有任何异常，只有正常的
-                // SCROLL_EVENT 和两次 VIBRATE，印证了这只是状态死锁而非崩溃。
-                //
-                // 现在改成单向：pager 是唯一事实来源。
-                //   - 手指拖动 / 点击筛选栏 -> 只让 pager 动；
-                //   - 滚动停下来（settledPage 变化）后，才回写一次 filter。
-                // settledPage 只在落定时变，动画过程中不触发，不会互相打架。
+
+                // pager 与 filter 单向同步：pager 是唯一事实来源。
+                // 回写只在 settledPage（落定）时做一次，动画过程中不触发，
+                // 避免「currentPage 变 -> applyFilter -> filter 变 -> animateScrollToPage」
+                // 这种互相打断的死锁。
                 LaunchedEffect(pagerState.settledPage) {
                     val target = DiffFilter.entries.getOrNull(pagerState.settledPage)
                     if (target != null && target != vm.filter) vm.applyFilter(target)
                 }
 
-                // 切换分类时，新列表继承上一个列表的纵向滚动位置。
-                //
-                // 点筛选栏那条路径已经在 onSelect 里「点击瞬间」搬好了位置，
-                // 这里只负责兜底另一种情况：手指左右滑动切页。
-                // 滑动没有点击事件，只能等落定后再搬。
-                //
-                // 用 lastSyncedPage 判断是否重复搬运，避免和 onSelect 打架。
+                // 滑动切页时（没有点击事件）在落定后继承上一个列表的纵向位置。
+                // 点筛选栏那条路径已经在 HeaderBlock 的 onSelect 里于点击瞬间搬好了。
                 LaunchedEffect(pagerState.settledPage) {
                     val to = pagerState.settledPage.coerceIn(0, pageListStates.lastIndex)
                     val from = lastSyncedPage.intValue
@@ -429,232 +414,131 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                     val idx = src.firstVisibleItemIndex
                     val off = src.firstVisibleItemScrollOffset
                     lastSyncedPage.intValue = to
-                    // from < 0 表示还没落定过任何页；源页在顶部也无需搬运。
                     if (from < 0 || (idx == 0 && off == 0)) return@LaunchedEffect
                     dst.scrollToItem(index = idx, scrollOffset = off)
                 }
 
-                // 每页独立列表状态已提升到 pager 外（函数开头）。
-                // 头部（快照卡片 + 筛选 Tab）覆盖在 pager 之上：
-                //   - 横向切页时它不动（不随 page 变化）
-                //   - 纵向滚动时按当前页的滚动量上移，最终滚出屏幕
-                val density = androidx.compose.ui.platform.LocalDensity.current
-                val headHeightPx = remember { mutableStateOf(0f) }
-                val headHeightDp = with(density) { (headHeightPx.value / this.density).dp }
-
-                val curList = pageListStates[
-                    pagerState.currentPage.coerceIn(0, pageListStates.lastIndex)
-                ]
-                val headOffsetPx by remember(curList, headHeightPx.value) {
-                    derivedStateOf {
-                        val scrolled =
-                            if (curList.firstVisibleItemIndex > 0) headHeightPx.value
-                            else curList.firstVisibleItemScrollOffset.toFloat()
-                        scrolled.coerceIn(0f, headHeightPx.value)
-                    }
-                }
-
-                // 第二块 backdrop：只录列表，专供玻璃筛选栏采样。
+                // 结构与 97e0c8e（行为正常）保持一致：
+                // 只有一层录制，layerBackdrop 直接挂在 HorizontalPager 上；
+                // 头部（快照卡 + 筛选栏）作为 LazyColumn 的第一个 item，
+                // 和列表共用同一次滚动，纵向天然同步，不会出现空隙、也不会越界。
                 //
-                // 为什么必须有两块：
-                //   - topBarBackdrop 录的是「列表 + 头部」，顶栏采样它才拿得到完整画面；
-                //   - 但筛选栏自己也在这块里，它再采样 topBarBackdrop 就是采自己 →
-                //     渲染树成环 → RenderThread 栈溢出闪退。
-                // 所以筛选栏改用这块只含列表的 listBackdrop：它不在其中，不成环。
-                val listBackdrop = rememberMiuixBlurBackdrop()
-                Box(
+                // 之前是「外层 Box 录 topBarBackdrop + 内层 Box 录 listBackdrop +
+                // 头部做成覆盖层用负 offset 手动上移」：头部脱离列表等于两套独立的
+                // 纵向位移系统，越界后就从录制范围里消失，顶栏模糊带下边缘采不到内容；
+                // 而内层再套一层 backdrop 又正是闪退版本的形状。两件事现在一起去掉。
+                HorizontalPager(
+                    state = pagerState,
                     modifier = Modifier
                         .fillMaxSize()
                         .layerBackdrop(topBarBackdrop),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .layerBackdrop(listBackdrop),
-                    ) {
-                    HorizontalPager(
-                        state = pagerState,
-                        modifier = Modifier.fillMaxSize(),
-                        pageContent = { page ->
-                            val pageFilter = DiffFilter.entries.getOrNull(page) ?: DiffFilter.All
-                            // 直接读 ViewModel 预算结果，避免点忽略时打断卡片动画
-                            val itemsForPage = vm.allFilterItems[pageFilter].orEmpty()
-                            LazyColumn(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .scrollEndHaptic()
-                                    .overScrollVertical()
-                                    .nestedScroll(scrollBehavior.nestedScrollConnection),
-                                state = pageListStates[page],
-                                contentPadding = PaddingValues(
-                                    start = horizontalSafeInsets.calculateStartPadding(layoutDirection),
-                                    end = horizontalSafeInsets.calculateEndPadding(layoutDirection),
-                                    // headHeightPx 是在下面那个头部 Column 上量的，
-                                    // 那个 Column 自己已经带了 padding(top = 顶栏高度)，
-                                    // 所以这里只能加 headHeightDp。
-                                    // 之前写成「顶栏高度 + headHeightDp」，顶栏高度被算了两次，
-                                    // 列表整体被顶下去一大截，就是截图里那块大空白。
-                                    top = headHeightDp,
-                                    bottom = paddingValues.calculateBottomPadding() + 96.dp,
-                                ),
-                                overscrollEffect = null,
-                            ) {
-                                if (itemsForPage.isEmpty()) {
-                                    item(key = "empty_$page") {
-                                        val msg = when {
-                                            (vm.diff?.items?.isEmpty() ?: true) ->
-                                                "两台设备的应用完全一致，没有差异。"
-                                            pageFilter == DiffFilter.Ignored ->
-                                                "还没有忽略任何应用。\n在应用卡片下方点「忽略此机型」或「全部忽略」。"
-                                            else -> "这一分类下没有应用。"
-                                        }
-                                        Text(
-                                            text = msg,
-                                            style = MiuixTheme.textStyles.body2,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 16.dp, vertical = 24.dp),
-                                        )
+                    pageContent = { page ->
+                        val pageFilter = DiffFilter.entries.getOrNull(page) ?: DiffFilter.All
+                        // 直接读 ViewModel 预算结果，避免点忽略时打断卡片动画
+                        val itemsForPage = vm.allFilterItems[pageFilter].orEmpty()
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .scrollEndHaptic()
+                                .overScrollVertical()
+                                .nestedScroll(scrollBehavior.nestedScrollConnection),
+                            state = pageListStates[page],
+                            contentPadding = PaddingValues(
+                                start = horizontalSafeInsets.calculateStartPadding(layoutDirection),
+                                end = horizontalSafeInsets.calculateEndPadding(layoutDirection),
+                                // 头部已在列表内部作为第一个 item，这里只留顶栏高度。
+                                top = paddingValues.calculateTopPadding(),
+                                bottom = paddingValues.calculateBottomPadding() + 96.dp,
+                            ),
+                            overscrollEffect = null,
+                        ) {
+                            item(key = "header_$page") {
+                                HeaderBlock(
+                                    vm = vm,
+                                    context = context,
+                                    onStartSharing = onStartSharing,
+                                    filter = DiffFilter.entries.getOrNull(pagerState.currentPage)
+                                        ?: vm.filter,
+                                    pagerState = pagerState,
+                                    pageListStates = pageListStates,
+                                    pagerScope = pagerScope,
+                                    glassStyle = glassStyle,
+                                    topBarBackdrop = topBarBackdrop,
+                                    isContentScrolled = isContentScrolled,
+                                    horizontalSafeInsets = horizontalSafeInsets,
+                                    layoutDirection = layoutDirection,
+                                    topInset = paddingValues.calculateTopPadding(),
+                                )
+                            }
+                            if (itemsForPage.isEmpty()) {
+                                item(key = "empty_$page") {
+                                    val msg = when {
+                                        (vm.diff?.items?.isEmpty() ?: true) ->
+                                            "两台设备的应用完全一致，没有差异。"
+                                        pageFilter == DiffFilter.Ignored ->
+                                            "还没有忽略任何应用。\n在应用卡片下方点「忽略此机型」或「全部忽略」。"
+                                        else -> "这一分类下没有应用。"
                                     }
-                                } else {
-                                    items(
-                                        items = itemsForPage,
-                                        key = { it.packageName + it.kind.name },
-                                    ) { item ->
-                                        val tagIsLocal = item.kind == DiffKind.OnlyLocal ||
-                                            item.kind == DiffKind.LocalNewer
-                                        val tag = when (pageFilter) {
-                                            DiffFilter.All, DiffFilter.Ignored -> when (item.kind) {
-                                                DiffKind.OnlyLocal -> "本机独有"
-                                                DiffKind.OnlyRemote -> "对方独有"
-                                                DiffKind.LocalNewer -> "本机版本更高"
-                                                DiffKind.RemoteNewer -> "对方版本更高"
-                                            }
-                                            else -> ""
-                                        }
-                                        val kind = vm.ignoreKindOf(item.packageName)
-                                        DiffAppCard(
-                                            label = item.label,
-                                            packageName = item.packageName,
-                                            localVersion = item.localVersionText,
-                                            remoteVersion = item.remoteVersionText,
-                                            tagText = tag,
-                                            tagIsLocal = tagIsLocal,
-                                            selected = vm.isSelected(item),
-                                            onToggle = { vm.toggleSelect(item) },
-                                            ignoreKind = kind,
-                                            ignoreDevices = vm.ignoreDevicesOf(item.packageName),
-                                            remoteDeviceName = vm.diff?.remoteDevice,
-                                            onIgnoreGlobal = {
-                                                vm.ignoreGlobally(context, item.packageName)
-                                            },
-                                            onIgnoreDevice = {
-                                                vm.ignoreForCurrentDevice(context, item.packageName)
-                                            },
-                                            onUnignore = {
-                                                vm.unignore(context, item.packageName)
-                                            },
-                                        )
-                                    }
+                                    Text(
+                                        text = msg,
+                                        style = MiuixTheme.textStyles.body2,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 24.dp),
+                                    )
                                 }
-                                item(key = "bottom_$page") {
-                                    Spacer(
-                                        Modifier
-                                            .height(24.dp)
-                                            .navigationBarsPadding(),
+                            } else {
+                                items(
+                                    items = itemsForPage,
+                                    key = { it.packageName + it.kind.name },
+                                ) { item ->
+                                    val tagIsLocal = item.kind == DiffKind.OnlyLocal ||
+                                        item.kind == DiffKind.LocalNewer
+                                    val tag = when (pageFilter) {
+                                        DiffFilter.All, DiffFilter.Ignored -> when (item.kind) {
+                                            DiffKind.OnlyLocal -> "本机独有"
+                                            DiffKind.OnlyRemote -> "对方独有"
+                                            DiffKind.LocalNewer -> "本机版本更高"
+                                            DiffKind.RemoteNewer -> "对方版本更高"
+                                        }
+                                        else -> ""
+                                    }
+                                    val kind = vm.ignoreKindOf(item.packageName)
+                                    DiffAppCard(
+                                        label = item.label,
+                                        packageName = item.packageName,
+                                        localVersion = item.localVersionText,
+                                        remoteVersion = item.remoteVersionText,
+                                        tagText = tag,
+                                        tagIsLocal = tagIsLocal,
+                                        selected = vm.isSelected(item),
+                                        onToggle = { vm.toggleSelect(item) },
+                                        ignoreKind = kind,
+                                        ignoreDevices = vm.ignoreDevicesOf(item.packageName),
+                                        remoteDeviceName = vm.diff?.remoteDevice,
+                                        onIgnoreGlobal = {
+                                            vm.ignoreGlobally(context, item.packageName)
+                                        },
+                                        onIgnoreDevice = {
+                                            vm.ignoreForCurrentDevice(context, item.packageName)
+                                        },
+                                        onUnignore = {
+                                            vm.unignore(context, item.packageName)
+                                        },
                                     )
                                 }
                             }
-                        },
-                    )
-                    }
-                    // ↑ 内层 Box（只录列表）到此结束。
-                    // 下面的头部留在外层 Box：它属于 topBarBackdrop，不属于 listBackdrop，
-                    // 所以筛选栏采样 listBackdrop 时不会采到自己。
-
-                    // 头部：横向固定，纵向跟随列表上移
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .offset { androidx.compose.ui.unit.IntOffset(0, -headOffsetPx.toInt()) }
-                            .onSizeChanged { headHeightPx.value = it.height.toFloat() }
-                            .background(MiuixTheme.colorScheme.surface)
-                            .padding(
-                                start = horizontalSafeInsets.calculateStartPadding(layoutDirection),
-                                end = horizontalSafeInsets.calculateEndPadding(layoutDirection),
-                            )
-                            .padding(top = paddingValues.calculateTopPadding()),
-                    ) {
-                        SnapshotCard(
-                            deviceName = vm.deviceName,
-                            sourceDeviceName = vm.diff?.remoteDevice ?: "",
-                            onExport = {
-                                onStartSharing()
-                                vm.exportSnapshot(context)
-                            },
-                            onScan = { vm.scanMiShare(context) },
-                        )
-                        FilterCard(
-                            // 选中态直接跟随 pager 的当前页，而不是 vm.filter。
-                            //
-                            // vm.filter 要等 settledPage（落定）才回写，而选中态如果读它，
-                            // 手指横滑的过程中胶囊高亮会「停一下才跳过去」，点按钮切页也会
-                            // 有同样的滞后感。currentPage 在拖动/动画过程中逐帧更新，
-                            // 高亮因此能实时跟上。
-                            //
-                            // 这里只做「读」，不产生任何回写，所以不会和 pager 形成
-                            // 之前那种双向驱动死锁。
-                            current = DiffFilter.entries.getOrNull(pagerState.currentPage)
-                                ?: vm.filter,
-                            counts = vm.countsPerFilter(),
-                            onSelect = { f: DiffFilter ->
-                                // 点筛选栏：先把目标页的纵向位置搬到和当前页一致，
-                                // 再启动横向切页动画。
-                                //
-                                // ⚠️ 这两步不能串在同一个 launch 里 await。
-                                // scrollToItem 会先让目标页完成一次布局（项目多时可能
-                                // 花掉几百毫秒），如果等它返回再 animateScrollToPage，
-                                // 点击响应就会明显发迟，看起来像「点不进去」。
-                                // 现在用两个独立 launch：
-                                //   一个只负责搬位置，
-                                //   一个立刻开始横向动画，
-                                // 横向动画不被列表布局阻塞，点下去马上有反馈。
-                                vm.applyFilter(f)
-                                val target = DiffFilter.entries.indexOf(f)
-                                // 不再用 `target != settledPage` 做守卫。
-                                // 动画进行中 settledPage 还停在旧页，导致「点回原来那页」
-                                // 或「动画途中改点别的页」被静默吞掉，表现就是点了没反应。
-                                // 这里只在目标确实不同于当前落定页时才搬位置，
-                                // 横向滚动本身交给 animateScrollToPage 自己判断，
-                                // 它内部对「已经在目标页」是安全的 no-op。
-                                if (target >= 0) {
-                                    val src = pageListStates[
-                                        pagerState.settledPage.coerceIn(0, pageListStates.lastIndex)
-                                    ]
-                                    val dst = pageListStates[target.coerceIn(0, pageListStates.lastIndex)]
-                                    val idx = src.firstVisibleItemIndex
-                                    val off = src.firstVisibleItemScrollOffset
-                                    if (target != pagerState.settledPage && (idx > 0 || off > 0)) {
-                                        pagerScope.launch {
-                                            dst.scrollToItem(index = idx, scrollOffset = off)
-                                        }
-                                    }
-                                    pagerScope.launch {
-                                        pagerState.animateScrollToPage(target)
-                                    }
-                                }
-                            },
-                            // 采 listBackdrop（只含列表），不是 topBarBackdrop。
-                            // 筛选栏自己不在 listBackdrop 里，所以不会自采样成环闪退。
-                            backdrop = listBackdrop,
-                            style = glassStyle,
-                            // 头部还完整露在顶栏下方时给 0：玻璃轨道不画材质，
-                            // 只留静止态的胶囊；滚进顶栏下面之后才真正上材质。
-                            surfaceAlpha = if (isContentScrolled) 1f else 0f,
-                        )
-                    }
-                }
+                            item(key = "bottom_$page") {
+                                Spacer(
+                                    Modifier
+                                        .height(24.dp)
+                                        .navigationBarsPadding(),
+                                )
+                            }
+                        }
+                    },
+                )
             } else {
                 // 未对比阶段：只显示快照卡片 + MiShare 清单文件列表
                 // plainListState 已在函数开头创建，顶栏靠它算 isContentScrolled。
@@ -750,8 +634,89 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
             )
         }
     }
+}\n
+/**
+ * 头部区块：快照卡 + 筛选栏。
+ *
+ * 它被放进 LazyColumn 内部当第一个 item，而不是覆盖在列表之上、用负 offset 手动上移。
+ * 这样头部与列表共用同一次滚动，纵向位移天然同步：
+ *   - 头部滑出屏幕时，列表内容连续接替它的位置，中间不会出现空隙；
+ *   - 头部始终在父容器范围内，不会从 topBarBackdrop 的录制范围里消失，
+ *     顶栏模糊带任何时候都能采到真实内容。
+ * 覆盖层那套做法等于两套独立的纵向位移系统，正是「头部越界后模糊带下边缘图像消失」的根源。
+ *
+ * 筛选栏的 surfaceAlpha 固定为 0f：只画轨道和选中胶囊这些静止样式，不做背景采样。
+ * 因为它现在就在录制层内部，一旦采样 topBarBackdrop 就会采到自己，
+ * 绘制闭环会导致 RenderThread 栈溢出闪退；固定 0f 就绕开了这个约束，
+ * 也就不需要再为它单独开第二块 backdrop。
+ */
+@Composable
+private fun HeaderBlock(
+    vm: SyncViewModel,
+    context: android.content.Context,
+    onStartSharing: () -> Unit,
+    filter: DiffFilter,
+    pagerState: androidx.compose.foundation.pager.PagerState,
+    pageListStates: List<LazyListState>,
+    pagerScope: kotlinx.coroutines.CoroutineScope,
+    topBarBackdrop: top.yukonga.miuix.kmp.blur.LayerBackdrop,
+    glassStyle: top.yukonga.miuix.kmp.material.GlassStyle,
+    isContentScrolled: Boolean,
+    horizontalSafeInsets: PaddingValues,
+    layoutDirection: LayoutDirection,
+    topInset: androidx.compose.ui.unit.Dp,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MiuixTheme.colorScheme.surface)
+            .padding(
+                start = horizontalSafeInsets.calculateStartPadding(layoutDirection),
+                end = horizontalSafeInsets.calculateEndPadding(layoutDirection),
+            )
+            .padding(top = topInset),
+    ) {
+        SnapshotCard(
+            deviceName = vm.deviceName,
+            sourceDeviceName = vm.diff?.remoteDevice ?: "",
+            onExport = {
+                onStartSharing()
+                vm.exportSnapshot(context)
+            },
+            onScan = { vm.scanMiShare(context) },
+        )
+        FilterCard(
+            current = filter,
+            counts = vm.countsPerFilter(),
+            onSelect = { f: DiffFilter ->
+                // 点筛选栏：先把目标页的纵向位置搬到和当前页一致，再启动横向切页动画。
+                // 两步拆成独立 launch —— scrollToItem 会让目标页先完成一次布局，
+                // 串行 await 会把横向动画一起拖住，点下去要等一下才有反应。
+                vm.applyFilter(f)
+                val target = DiffFilter.entries.indexOf(f)
+                if (target >= 0) {
+                    val src = pageListStates[
+                        pagerState.settledPage.coerceIn(0, pageListStates.lastIndex)
+                    ]
+                    val dst = pageListStates[target.coerceIn(0, pageListStates.lastIndex)]
+                    val idx = src.firstVisibleItemIndex
+                    val off = src.firstVisibleItemScrollOffset
+                    if (target != pagerState.settledPage && (idx > 0 || off > 0)) {
+                        pagerScope.launch {
+                            dst.scrollToItem(index = idx, scrollOffset = off)
+                        }
+                    }
+                    pagerScope.launch {
+                        pagerState.animateScrollToPage(target)
+                    }
+                }
+            },
+            style = glassStyle,
+            // surfaceAlpha 恒为 0f 时不会真正采样，这里传进去只为满足类型；
+            // 用 Pager 上那块录制层，保持语义一致。
+            backdrop = topBarBackdrop,
+            // 固定 0f：不采样背景，避免在录制层内部自采样成环闪退。
+            surfaceAlpha = 0f,
+        )
+    }
 }
-
-
-
-
