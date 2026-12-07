@@ -62,7 +62,7 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.GlassFloatingActionButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Sort1
+import top.yukonga.miuix.kmp.icon.extended.Sort
 import top.yukonga.miuix.kmp.icon.extended.SelectAll
 import top.yukonga.miuix.kmp.icon.extended.Share
 import top.yukonga.miuix.kmp.material.GlassDefaults
@@ -204,7 +204,7 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                                     collapseOnSelection = true,
                                 ) {
                                     Icon(
-                                        imageVector = MiuixIcons.Sort1,
+                                        imageVector = MiuixIcons.Sort,
                                         contentDescription = "排序",
                                         tint = MiuixTheme.colorScheme.onSurface,
                                         modifier = Modifier.size(24.dp),
@@ -461,6 +461,7 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
         }
     }
 }
+
 
 
 

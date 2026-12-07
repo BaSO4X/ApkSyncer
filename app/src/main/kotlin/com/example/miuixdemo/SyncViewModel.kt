@@ -158,7 +158,6 @@ class SyncViewModel : ViewModel() {
     /** 排序是否倒序 */
     var sortReversed by mutableStateOf(false)
         private set
-        private set
 
     /** 已选中的清单（用于顶部显示来源设备） */
     var selectedManifest by mutableStateOf<SharedFile?>(null)
@@ -501,6 +500,7 @@ class SyncViewModel : ViewModel() {
         private const val KEY_DEVICE_NAME = "device_name"
     }
 }
+
 
 
 
