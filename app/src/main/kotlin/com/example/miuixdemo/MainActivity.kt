@@ -467,7 +467,6 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                                     isContentScrolled = isContentScrolled,
                                     horizontalSafeInsets = horizontalSafeInsets,
                                     layoutDirection = layoutDirection,
-                                    topInset = paddingValues.calculateTopPadding(),
                                 )
                             }
                             if (itemsForPage.isEmpty()) {
@@ -665,7 +664,6 @@ private fun HeaderBlock(
     isContentScrolled: Boolean,
     horizontalSafeInsets: PaddingValues,
     layoutDirection: LayoutDirection,
-    topInset: androidx.compose.ui.unit.Dp,
 ) {
     Column(
         modifier = Modifier
@@ -675,7 +673,6 @@ private fun HeaderBlock(
                 start = horizontalSafeInsets.calculateStartPadding(layoutDirection),
                 end = horizontalSafeInsets.calculateEndPadding(layoutDirection),
             )
-            .padding(top = topInset),
     ) {
         SnapshotCard(
             deviceName = vm.deviceName,
