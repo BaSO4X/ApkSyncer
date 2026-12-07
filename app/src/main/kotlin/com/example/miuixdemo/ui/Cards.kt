@@ -214,7 +214,13 @@ fun DiffAppCard(
             .padding(bottom = 8.dp),
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         colors = CardDefaults.defaultColors(color = CardBackground),
-        onClick = onToggle,
+        // 整行点击切换选中，并给触感反馈
+        onClick = {
+            haptic.performHapticFeedback(
+                androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
+            )
+            onToggle()
+        },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             AppIcon(
@@ -548,6 +554,8 @@ private fun SelectChip(
         )
     }
 }
+
+
 
 
 

@@ -80,6 +80,7 @@ class SyncViewModel : ViewModel() {
                 statusText = ""
             } catch (t: Throwable) {
                 errorText = "扫描失败：${t.message}"
+                com.example.miuixdemo.util.Toasts.show(context, "扫描失败：${t.message}")
             } finally {
                 scanning = false
             }
@@ -94,8 +95,29 @@ class SyncViewModel : ViewModel() {
     var statusText by mutableStateOf("")
         private set
 
-    var errorText by mutableStateOf<String?>(null)
+    // 错误不再显示在界面上（那块 UI 已删），统一走 Toast。
+    // 仍然保留这个字段方便内部判断。
+    var errorText: String? = null
+        private set(value) {
+            field = value
+            if (!value.isNullOrBlank()) {
+                pendingToast = value
+            }
+        }
+
+    /** 待弹出的 Toast，界面读一次就清空 */
+    var pendingToast by mutableStateOf<String?>(null)
         private set
+
+    fun consumeToast() {
+        pendingToast = null
+    }
+
+    /** 统一出口：既记录又提示 */
+    private fun toast(context: Context, msg: String) {
+        pendingToast = msg
+        com.example.miuixdemo.util.Toasts.show(context, msg)
+    }
 
     var progress by mutableStateOf(0f)
         private set
@@ -135,9 +157,11 @@ class SyncViewModel : ViewModel() {
                 stage = UiStage.Scanned
                 if (manifests.isEmpty()) {
                     errorText = "MiShare 里没有清单文件。让对方在另一台手机上「导出快照」后传过来。"
+                com.example.miuixdemo.util.Toasts.show(context, "MiShare 里没有清单文件。让对方在另一台手机上「导出快照」后传过来。")
                 }
             } catch (t: Throwable) {
                 errorText = "扫描失败：${t.message}"
+                com.example.miuixdemo.util.Toasts.show(context, "扫描失败：${t.message}")
             }
         }
     }
@@ -222,6 +246,7 @@ class SyncViewModel : ViewModel() {
         val dev = currentRemoteDevice
         if (dev == null) {
             errorText = "还没有对比过任何机型，无法按机型忽略"
+                com.example.miuixdemo.util.Toasts.show(context, "还没有对比过任何机型，无法按机型忽略")
             return
         }
         IgnoreStore.setPerDevice(context, pkg, dev)
@@ -314,6 +339,7 @@ class SyncViewModel : ViewModel() {
                 }
                 if (localCopy == null) {
                     errorText = "读取清单失败（root 可能被拒绝）"
+                com.example.miuixdemo.util.Toasts.show(context, "读取清单失败（root 可能被拒绝）")
                     return@launch
                 }
                 val remote = withContext(Dispatchers.IO) { ManifestFile.read(localCopy) }
@@ -333,6 +359,7 @@ class SyncViewModel : ViewModel() {
                 stage = UiStage.Compared
             } catch (t: Throwable) {
                 errorText = "对比失败：${t.message}"
+                com.example.miuixdemo.util.Toasts.show(context, "对比失败：${t.message}")
             }
         }
     }
@@ -365,9 +392,11 @@ class SyncViewModel : ViewModel() {
                 }
                 if (!shared) {
                     errorText = "分享面板打不开，文件已保存在应用缓存：${file.absolutePath}"
+                com.example.miuixdemo.util.Toasts.show(context, "分享面板打不开，文件已保存在应用缓存：${file.absolutePath}")
                 }
             } catch (t: Throwable) {
                 errorText = "导出失败：${t.message}"
+                com.example.miuixdemo.util.Toasts.show(context, "导出失败：${t.message}")
             }
         }
     }
@@ -382,6 +411,7 @@ class SyncViewModel : ViewModel() {
         if (packing) return
         if (packageNames.isEmpty()) {
             errorText = "没有可发送的应用"
+                com.example.miuixdemo.util.Toasts.show(context, "没有可发送的应用")
             return
         }
         viewModelScope.launch {
@@ -402,6 +432,7 @@ class SyncViewModel : ViewModel() {
                 }
                 if (targets.isEmpty()) {
                     errorText = "这些应用都读不到 APK（系统应用通常无法导出）"
+                com.example.miuixdemo.util.Toasts.show(context, "这些应用都读不到 APK（系统应用通常无法导出）")
                     return@launch
                 }
 
@@ -429,10 +460,12 @@ class SyncViewModel : ViewModel() {
 
                     is ApkPacker.PackResult.NothingToPack -> {
                         errorText = "没有可读的 APK 文件"
+                com.example.miuixdemo.util.Toasts.show(context, "没有可读的 APK 文件")
                     }
                 }
             } catch (t: Throwable) {
                 errorText = "打包失败：${t.message}"
+                com.example.miuixdemo.util.Toasts.show(context, "打包失败：${t.message}")
             } finally {
                 packing = false
             }
@@ -455,10 +488,12 @@ class SyncViewModel : ViewModel() {
         val d = diff
         if (d == null) {
             errorText = "请先对比出差异，再发送 APK"
+                com.example.miuixdemo.util.Toasts.show(context, "请先对比出差异，再发送 APK")
             return
         }
         if (selectedKeys.isEmpty()) {
             errorText = "还没有勾选任何应用。勾选后再点发送。"
+                com.example.miuixdemo.util.Toasts.show(context, "还没有勾选任何应用。勾选后再点发送。")
             return
         }
         // 只取被勾选、且方向自成"本机可发"的条目
@@ -473,6 +508,7 @@ class SyncViewModel : ViewModel() {
 
         if (pkgs.isEmpty()) {
             errorText = "勾选的应用里没有「本机独有」或「本机更新」的，无法发送"
+                com.example.miuixdemo.util.Toasts.show(context, "勾选的应用里没有「本机独有」或「本机更新」的，无法发送")
             return
         }
         shareApkZip(context, pkgs)
@@ -496,6 +532,8 @@ class SyncViewModel : ViewModel() {
         private const val KEY_DEVICE_NAME = "device_name"
     }
 }
+
+
 
 
 
