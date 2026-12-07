@@ -24,8 +24,10 @@ data class DiffItem(
     val remoteVersionName: String?,
     val remoteVersionCode: Long?,
     val kind: DiffKind,
-    /** 本机安装时间，用于按安装时间排序；本机没有则为 0 */
+    /** 本机安装时间，用于排序；本机没有则为 0 */
     val firstInstallTime: Long,
+    /** 本机更新时间，用于排序；本机没有则为 0 */
+    val lastUpdateTime: Long,
 ) {
     /** 选中状态用的唯一键（同一包名在不同分类下算不同条目） */
     val uniqueKey: String
@@ -65,11 +67,21 @@ enum class DiffFilter(val label: String) {
     Ignored("忽略"),
 }
 
-/** 排序方式。安装时间放第一位（最常用）。 */
+/**
+ * 排序方式 —— 对齐图片里的四项 + 倒序开关。
+ *
+ *   ApplicationName 应用名
+ *   PackageName     包名
+ *   InstallTime     安装时间
+ *   UpdateTime      更新时间
+ *
+ * 倒序是独立开关，不占一项。
+ */
 enum class SortOrder(val label: String) {
+    ApplicationName("应用名"),
+    PackageName("包名"),
     InstallTime("安装时间"),
-    Label("名称 A-Z"),
-    PackageName("包名 A-Z"),
+    UpdateTime("更新时间"),
 }
 
 object ManifestDiff {
@@ -99,6 +111,7 @@ object ManifestDiff {
                     remoteVersionCode = null,
                     kind = DiffKind.OnlyLocal,
                     firstInstallTime = l.firstInstallTime,
+                    lastUpdateTime = l.lastUpdateTime,
                 )
 
                 l == null && r != null -> items += DiffItem(
@@ -110,6 +123,7 @@ object ManifestDiff {
                     remoteVersionCode = r.versionCode,
                     kind = DiffKind.OnlyRemote,
                     firstInstallTime = r.firstInstallTime,
+                    lastUpdateTime = r.lastUpdateTime,
                 )
 
                 l != null && r != null && l.versionCode != r.versionCode -> items += DiffItem(
@@ -125,6 +139,7 @@ object ManifestDiff {
                         DiffKind.RemoteNewer
                     },
                     firstInstallTime = l.firstInstallTime,
+                    lastUpdateTime = l.lastUpdateTime,
                 )
 
                 // 版本码相同 → 一致，不列入差异
@@ -149,6 +164,7 @@ object ManifestDiff {
         items: List<DiffItem>,
         filter: DiffFilter,
         order: SortOrder,
+        reversed: Boolean = false,
         ignoredPackages: Set<String> = emptySet(),
     ): List<DiffItem> {
         val visible = items.filterNot { it.packageName in ignoredPackages }
@@ -162,14 +178,18 @@ object ManifestDiff {
             DiffFilter.OnlyRemote -> visible.filter { it.kind == DiffKind.OnlyRemote }
             DiffFilter.Ignored -> ignored
         }
-        return when (order) {
-            // 安装时间：新的在前
-            SortOrder.InstallTime -> filtered.sortedByDescending { it.firstInstallTime }
-            SortOrder.Label -> filtered.sortedBy { it.label.lowercase() }
+        val sorted = when (order) {
+            SortOrder.ApplicationName -> filtered.sortedBy { it.label.lowercase() }
             SortOrder.PackageName -> filtered.sortedBy { it.packageName.lowercase() }
+            // 时间类默认新的在前
+            SortOrder.InstallTime -> filtered.sortedByDescending { it.firstInstallTime }
+            SortOrder.UpdateTime -> filtered.sortedByDescending { it.lastUpdateTime }
         }
+        return if (reversed) sorted.reversed() else sorted
     }
 }
+
+
 
 
 

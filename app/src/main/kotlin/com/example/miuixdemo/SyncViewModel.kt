@@ -152,7 +152,12 @@ class SyncViewModel : ViewModel() {
         private set
 
     /** 当前排序 */
-    var sortOrder by mutableStateOf(SortOrder.Label)
+    var sortOrder by mutableStateOf(SortOrder.InstallTime)
+        private set
+
+    /** 排序是否倒序 */
+    var sortReversed by mutableStateOf(false)
+        private set
         private set
 
     /** 已选中的清单（用于顶部显示来源设备） */
@@ -182,6 +187,7 @@ class SyncViewModel : ViewModel() {
                 items = d.items,
                 filter = filter,
                 order = sortOrder,
+                reversed = sortReversed,
                 ignoredPackages = IgnoreStore.allIgnoredPackages(),
             )
         }
@@ -209,7 +215,7 @@ class SyncViewModel : ViewModel() {
     fun ignoreGlobally(context: Context, pkg: String) {
         IgnoreStore.setGlobal(context, pkg)
         ignoreVersion += 1
-        statusText = "已全局忽略：$pkg"
+        com.example.miuixdemo.util.Toasts.show(context, "已全局忽略")
     }
 
     /** 仅对当前对比的机型忽略 */
@@ -221,14 +227,14 @@ class SyncViewModel : ViewModel() {
         }
         IgnoreStore.setPerDevice(context, pkg, dev)
         ignoreVersion += 1
-        statusText = "已对「$dev」忽略：$pkg"
+        com.example.miuixdemo.util.Toasts.show(context, "已忽略（$dev）")
     }
 
     /** 取消忽略 */
     fun unignore(context: Context, pkg: String) {
         IgnoreStore.clear(context, pkg)
         ignoreVersion += 1
-        statusText = "已取消忽略：$pkg"
+        com.example.miuixdemo.util.Toasts.show(context, "已取消忽略")
     }
 
     /** 查某个包的忽略状态 */
@@ -293,6 +299,15 @@ class SyncViewModel : ViewModel() {
         sortOrder = o
     }
 
+    /** 切换正序 / 倒序 */
+    fun toggleSortReversed() {
+        sortReversed = !sortReversed
+    }
+
+    fun setSortReversed(reversed: Boolean) {
+        sortReversed = reversed
+    }
+
     fun compareWith(context: Context, file: SharedFile) {
         viewModelScope.launch {
             // 不写 statusText：读取很快，界面应保持原样直到切换完成，
@@ -340,7 +355,7 @@ class SyncViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 errorText = null
-                statusText = "正在生成快照 ..."
+                statusText = ""
                 if (apps.isEmpty()) {
                     apps = withContext(Dispatchers.IO) { AppScanner.scan(context, emptySet()) }
                 }
@@ -379,7 +394,7 @@ class SyncViewModel : ViewModel() {
                 packing = true
                 progress = 0f
                 errorText = null
-                statusText = "正在打包 ${packageNames.size} 个应用 ..."
+                statusText = ""
 
                 // 拆分包要带上全部分片，否则装不上
                 val targets = packageNames.mapNotNull { pkg ->
@@ -404,8 +419,11 @@ class SyncViewModel : ViewModel() {
                 when (result) {
                     is ApkPacker.PackResult.Success -> {
                         progress = 1f
-                        statusText = "打包完成：${result.apkCount} 个文件，" +
-                            "${formatSize(result.file.length())}"
+                        statusText = ""
+                        com.example.miuixdemo.util.Toasts.show(
+                            context,
+                            "打包完成 ${formatSize(result.file.length())}",
+                        )
                         ApkPacker.shareZip(context, result.file)
                     }
 
@@ -483,6 +501,8 @@ class SyncViewModel : ViewModel() {
         private const val KEY_DEVICE_NAME = "device_name"
     }
 }
+
+
 
 
 

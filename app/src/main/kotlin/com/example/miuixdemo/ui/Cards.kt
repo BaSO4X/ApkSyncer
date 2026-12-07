@@ -1,5 +1,8 @@
 package com.example.miuixdemo.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -417,7 +420,13 @@ fun ManifestFileCard(
     }
 }
 
-/** 筛选卡片：一排小胶囊，带触感 */
+/**
+ * 筛选卡片 —— 用上游 demo 的 TabRowWithContour。
+ *
+ * 严格按图片样式：一条带轮廓的胶囊条，选中的那块有白色底和圆角。
+ * 六个分类平铺，不显示数量（之前写「全部 123」那样，按需求去掉了）。
+ * 点击带 SegmentTick 触感。
+ */
 @Composable
 fun FilterCard(
     current: DiffFilter,
@@ -425,94 +434,89 @@ fun FilterCard(
     onSelect: (DiffFilter) -> Unit,
 ) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val tabs = remember { DiffFilter.entries.map { it.label } }
+    val listState = rememberLazyListState()
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .padding(bottom = 8.dp),
-        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        insideMargin = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
         colors = CardDefaults.defaultColors(color = CardBackground),
     ) {
-        Column {
-            Text(
-                text = "显示",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                DiffFilter.entries.forEach { f ->
-                    val count = counts[f] ?: 0
-                    SelectChip(
-                        text = "${f.label} $count",
-                        selected = current == f,
-                        onClick = {
-                            if (current != f) {
-                                haptic.performHapticFeedback(
-                                    androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
-                                )
-                                onSelect(f)
-                            }
-                        },
-                    )
+        top.yukonga.miuix.kmp.basic.TabRowWithContour(
+            tabs = tabs,
+            selectedTabIndex = DiffFilter.entries.indexOf(current),
+            onTabSelected = { index ->
+                DiffFilter.entries.getOrNull(index)?.let { target ->
+                    if (target != current) {
+                        haptic.performHapticFeedback(
+                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
+                        )
+                        onSelect(target)
+                    }
                 }
-            }
-        }
+            },
+            listState = listState,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
-
-/** 排序卡片：同样带触感 */
+/**
+ * 排序卡片 —— 严格按图片样式。
+ *
+ * 用 OverlayDropdownPreference：点击整行弹出四个选项，
+ * 选中的项右侧打勾，这个组件自带触感反馈。
+ * 底部再加一条分隔线和「倒序」开关。
+ *
+ * 四个类别：应用名 / 包名 / 安装时间 / 更新时间
+ */
 @Composable
 fun SortCard(
     current: SortOrder,
+    reversed: Boolean,
     onSelect: (SortOrder) -> Unit,
+    onToggleReversed: () -> Unit,
 ) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .padding(bottom = 8.dp),
-        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        insideMargin = PaddingValues(0.dp),
         colors = CardDefaults.defaultColors(color = CardBackground),
     ) {
         Column {
-            Text(
-                text = "排序",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            top.yukonga.miuix.kmp.preference.OverlayDropdownPreference(
+                items = SortOrder.entries.map { it.label },
+                selectedIndex = SortOrder.entries.indexOf(current),
+                title = "排序",
+                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                onSelectedIndexChange = { index ->
+                    SortOrder.entries.getOrNull(index)?.let(onSelect)
+                },
             )
-            Spacer(Modifier.height(8.dp))
-            Row(
+
+            // 分隔线
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SortOrder.entries.forEach { o ->
-                    SelectChip(
-                        text = o.label,
-                        selected = current == o,
-                        onClick = {
-                            if (current != o) {
-                                haptic.performHapticFeedback(
-                                    androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
-                                )
-                                onSelect(o)
-                            }
-                        },
-                    )
-                }
-            }
+                    .padding(horizontal = 16.dp)
+                    .height(1.dp)
+                    .background(MiuixTheme.colorScheme.dividerLine),
+            )
+
+            // 倒序开关（SwitchPreference 自带触感）
+            top.yukonga.miuix.kmp.preference.SwitchPreference(
+                title = "倒序",
+                checked = reversed,
+                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                onCheckedChange = { onToggleReversed() },
+            )
         }
     }
 }
-
 /** 可选中的小胶囊 */
 @Composable
 private fun SelectChip(
@@ -544,6 +548,8 @@ private fun SelectChip(
         )
     }
 }
+
+
 
 
 

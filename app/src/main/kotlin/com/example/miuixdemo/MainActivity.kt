@@ -45,7 +45,6 @@ import com.example.miuixdemo.ui.DiffAppCard
 import com.example.miuixdemo.ui.FilterCard
 import com.example.miuixdemo.ui.ManifestFileCard
 import com.example.miuixdemo.ui.SnapshotCard
-import com.example.miuixdemo.ui.SortCard
 import com.example.miuixdemo.util.MiuixProgressiveAppBarSurface
 import com.example.miuixdemo.util.rememberMiuixBlurBackdrop
 import top.yukonga.miuix.kmp.basic.Card
@@ -56,9 +55,14 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.glassPopupAnchor
+import androidx.compose.ui.geometry.Rect
+import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
+import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.GlassFloatingActionButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Sort1
 import top.yukonga.miuix.kmp.icon.extended.SelectAll
 import top.yukonga.miuix.kmp.icon.extended.Share
 import top.yukonga.miuix.kmp.material.GlassDefaults
@@ -130,6 +134,31 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
 
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val scrollBehavior = MiuixScrollBehavior()
+
+    // 排序菜单：四项排序 + 倒序，全部带触感
+    val sortEntry = remember(vm.sortOrder, vm.sortReversed) {
+        top.yukonga.miuix.kmp.basic.DropdownEntry(
+            items = buildList {
+                SortOrder.entries.forEach { o ->
+                    add(
+                        top.yukonga.miuix.kmp.basic.DropdownItem(
+                            text = o.label,
+                            selected = vm.sortOrder == o,
+                            onClick = { vm.applySortOrder(o) },
+                        ),
+                    )
+                }
+                // 分隔后单独一项：倒序开关
+                add(
+                    top.yukonga.miuix.kmp.basic.DropdownItem(
+                        text = if (vm.sortReversed) "倒序 ✓" else "倒序",
+                        selected = vm.sortReversed,
+                        onClick = { vm.toggleSortReversed() },
+                    ),
+                )
+            },
+        )
+    }
     val listState = rememberLazyListState()
     val topBarBackdrop = rememberMiuixBlurBackdrop()
     val dark = isSystemInDarkTheme()
@@ -165,8 +194,23 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                         scrollBehavior = scrollBehavior,
                         style = glassStyle,
                         actions = {
-                            // 只在对比阶段显示「全选」，应用列表消失时按钮也消失
+                            // 只在对比阶段显示排序与全选，应用列表消失时按钮一起消失
                             if (vm.stage == UiStage.Compared) {
+                                // 排序按钮（放在全选左边）。
+                                // 用 OverlayIconDropdownMenu：Scaffold 托管、自带触感、
+                                // 自带展开状态，不用手动管 popup 生命周期。
+                                top.yukonga.miuix.kmp.menu.OverlayIconDropdownMenu(
+                                    entry = sortEntry,
+                                    collapseOnSelection = true,
+                                ) {
+                                    Icon(
+                                        imageVector = MiuixIcons.Sort1,
+                                        contentDescription = "排序",
+                                        tint = MiuixTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                                // 全选
                                 top.yukonga.miuix.kmp.glass.GlassIconButton(
                                     onClick = {
                                         haptic.performHapticFeedback(
@@ -328,12 +372,6 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                                     onSelect = { f: DiffFilter -> vm.applyFilter(f) },
                                 )
                             }
-                            item(key = "sort") {
-                                SortCard(
-                                    current = vm.sortOrder,
-                                    onSelect = { o: SortOrder -> vm.applySortOrder(o) },
-                                )
-                            }
 
                             if (vm.visibleItems.isEmpty()) {
                                 item(key = "diff_empty") {
@@ -423,6 +461,11 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
         }
     }
 }
+
+
+
+
+
 
 
 
