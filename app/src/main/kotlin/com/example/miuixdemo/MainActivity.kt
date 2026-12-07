@@ -437,8 +437,6 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                     }
                 },
             )
-        }
-    }
             } else {
                 // 未对比阶段：只显示快照卡片 + MiShare 清单文件列表
                 val plainListState = rememberLazyListState()
