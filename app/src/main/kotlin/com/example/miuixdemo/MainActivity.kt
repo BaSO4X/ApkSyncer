@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -65,10 +67,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import androidx.compose.ui.geometry.Rect
-import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
-import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.GlassFloatingActionButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -287,102 +286,171 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
             // 这样做的原因：头部必须跟着列表一起滚出屏幕。
             // 如果把头部放在 pager 外面固定住，往下滑时它会一直卡在顶部。
             if (vm.stage == UiStage.Compared) {
-            val pagerState = rememberPagerState(
-                initialPage = DiffFilter.entries.indexOf(vm.filter).coerceAtLeast(0),
-                pageCount = { DiffFilter.entries.size },
-            )
-            // pager 与筛选状态双向同步
-            LaunchedEffect(pagerState.currentPage) {
-                val target = DiffFilter.entries.getOrNull(pagerState.currentPage)
-                if (target != null && target != vm.filter) {
-                    vm.applyFilter(target)
+                val pagerState = rememberPagerState(
+                    initialPage = DiffFilter.entries.indexOf(vm.filter).coerceAtLeast(0),
+                    pageCount = { DiffFilter.entries.size },
+                )
+                LaunchedEffect(pagerState.currentPage) {
+                    val target = DiffFilter.entries.getOrNull(pagerState.currentPage)
+                    if (target != null && target != vm.filter) vm.applyFilter(target)
                 }
-            }
-            LaunchedEffect(vm.filter) {
-                val target = DiffFilter.entries.indexOf(vm.filter)
-                if (target >= 0 && target != pagerState.currentPage) {
-                    pagerState.animateScrollToPage(target)
+                LaunchedEffect(vm.filter) {
+                    val target = DiffFilter.entries.indexOf(vm.filter)
+                    if (target >= 0 && target != pagerState.currentPage) {
+                        pagerState.animateScrollToPage(target)
+                    }
                 }
-            }
 
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .layerBackdrop(topBarBackdrop),
-                pageContent = { page ->
-                    val pageFilter = DiffFilter.entries.getOrNull(page) ?: DiffFilter.All
-                    val itemsForPage = remember(
-                        vm.ignoreVersion,
-                        vm.diff,
-                        vm.sortOrder,
-                        vm.sortReversed,
-                        page,
+                // 每页独立列表状态，提升到 pager 外。
+                // 头部（快照卡片 + 筛选 Tab）覆盖在 pager 之上：
+                //   - 横向切页时它不动（不随 page 变化）
+                //   - 纵向滚动时按当前页的滚动量上移，最终滚出屏幕
+                val pageListStates = remember {
+                    List(DiffFilter.entries.size) { LazyListState() }
+                }
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                val headHeightPx = remember { mutableStateOf(0f) }
+                val headHeightDp = with(density) { (headHeightPx.value / this.density).dp }
+
+                val curList = pageListStates[
+                    pagerState.currentPage.coerceIn(0, pageListStates.lastIndex)
+                ]
+                val headOffsetPx by remember(curList, headHeightPx.value) {
+                    derivedStateOf {
+                        val scrolled =
+                            if (curList.firstVisibleItemIndex > 0) headHeightPx.value
+                            else curList.firstVisibleItemScrollOffset.toFloat()
+                        scrolled.coerceIn(0f, headHeightPx.value)
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .layerBackdrop(topBarBackdrop),
+                ) {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize(),
+                        pageContent = { page ->
+                            val pageFilter = DiffFilter.entries.getOrNull(page) ?: DiffFilter.All
+                            // 直接读 ViewModel 预算结果，避免点忽略时打断卡片动画
+                            val itemsForPage = vm.allFilterItems[pageFilter].orEmpty()
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .scrollEndHaptic()
+                                    .overScrollVertical()
+                                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                                state = pageListStates[page],
+                                contentPadding = PaddingValues(
+                                    start = horizontalSafeInsets.calculateStartPadding(layoutDirection),
+                                    end = horizontalSafeInsets.calculateEndPadding(layoutDirection),
+                                    top = paddingValues.calculateTopPadding() + headHeightDp,
+                                    bottom = paddingValues.calculateBottomPadding() + 96.dp,
+                                ),
+                                overscrollEffect = null,
+                            ) {
+                                if (itemsForPage.isEmpty()) {
+                                    item(key = "empty_$page") {
+                                        val msg = when {
+                                            (vm.diff?.items?.isEmpty() ?: true) ->
+                                                "两台设备的应用完全一致，没有差异。"
+                                            pageFilter == DiffFilter.Ignored ->
+                                                "还没有忽略任何应用。\n在应用卡片下方点「忽略此机型」或「全部忽略」。"
+                                            else -> "这一分类下没有应用。"
+                                        }
+                                        Text(
+                                            text = msg,
+                                            style = MiuixTheme.textStyles.body2,
+                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 24.dp),
+                                        )
+                                    }
+                                } else {
+                                    items(
+                                        items = itemsForPage,
+                                        key = { it.packageName + it.kind.name },
+                                    ) { item ->
+                                        val tagIsLocal = item.kind == DiffKind.OnlyLocal ||
+                                            item.kind == DiffKind.LocalNewer
+                                        val tag = when (pageFilter) {
+                                            DiffFilter.All, DiffFilter.Ignored -> when (item.kind) {
+                                                DiffKind.OnlyLocal -> "本机独有"
+                                                DiffKind.OnlyRemote -> "对方独有"
+                                                DiffKind.LocalNewer -> "本机版本更高"
+                                                DiffKind.RemoteNewer -> "对方版本更高"
+                                            }
+                                            else -> ""
+                                        }
+                                        val kind = vm.ignoreKindOf(item.packageName)
+                                        DiffAppCard(
+                                            label = item.label,
+                                            packageName = item.packageName,
+                                            localVersion = item.localVersionText,
+                                            remoteVersion = item.remoteVersionText,
+                                            tagText = tag,
+                                            tagIsLocal = tagIsLocal,
+                                            selected = vm.isSelected(item),
+                                            onToggle = { vm.toggleSelect(item) },
+                                            ignoreKind = kind,
+                                            ignoreDevices = vm.ignoreDevicesOf(item.packageName),
+                                            remoteDeviceName = vm.diff?.remoteDevice,
+                                            onIgnoreGlobal = {
+                                                vm.ignoreGlobally(context, item.packageName)
+                                            },
+                                            onIgnoreDevice = {
+                                                vm.ignoreForCurrentDevice(context, item.packageName)
+                                            },
+                                            onUnignore = {
+                                                vm.unignore(context, item.packageName)
+                                            },
+                                        )
+                                    }
+                                }
+                                item(key = "bottom_$page") {
+                                    Spacer(
+                                        Modifier
+                                            .height(24.dp)
+                                            .navigationBarsPadding(),
+                                    )
+                                }
+                            }
+                        },
+                    )
+
+                    // 头部：横向固定，纵向跟随列表上移
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .offset { androidx.compose.ui.unit.IntOffset(0, -headOffsetPx.toInt()) }
+                            .onSizeChanged { headHeightPx.value = it.height.toFloat() }
+                            .background(MiuixTheme.colorScheme.surface)
+                            .padding(
+                                start = horizontalSafeInsets.calculateStartPadding(layoutDirection),
+                                end = horizontalSafeInsets.calculateEndPadding(layoutDirection),
+                            )
+                            .padding(top = paddingValues.calculateTopPadding()),
                     ) {
-                        val d = vm.diff ?: return@remember emptyList()
-                        com.example.miuixdemo.data.ManifestDiff.apply(
-                            items = d.items,
-                            filter = pageFilter,
-                            order = vm.sortOrder,
-                            reversed = vm.sortReversed,
-                            ignoredPackages = com.example.miuixdemo.data.IgnoreStore.allIgnoredPackages(),
+                        SnapshotCard(
+                            deviceName = vm.deviceName,
+                            sourceDeviceName = vm.diff?.remoteDevice ?: "",
+                            onExport = {
+                                onStartSharing()
+                                vm.exportSnapshot(context)
+                            },
+                            onScan = { vm.scanMiShare(context) },
+                        )
+                        FilterCard(
+                            current = vm.filter,
+                            counts = vm.countsPerFilter(),
+                            onSelect = { f: DiffFilter -> vm.applyFilter(f) },
                         )
                     }
-                    val pageListState = rememberLazyListState()
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .scrollEndHaptic()
-                            .overScrollVertical()
-                            .nestedScroll(scrollBehavior.nestedScrollConnection),
-                        state = pageListState,
-                        contentPadding = PaddingValues(
-                            start = horizontalSafeInsets.calculateStartPadding(layoutDirection),
-                            end = horizontalSafeInsets.calculateEndPadding(layoutDirection),
-                            top = paddingValues.calculateTopPadding(),
-                            bottom = paddingValues.calculateBottomPadding() + 96.dp,
-                        ),
-                        overscrollEffect = null,
-                    ) {
-                        // ---------- 头部（随列表滚动） ----------
-                        item(key = "snapshot_$page") {
-                            SnapshotCard(
-                                deviceName = vm.deviceName,
-                                sourceDeviceName = vm.diff?.remoteDevice ?: "",
-                                onExport = {
-                                    onStartSharing()
-                                    vm.exportSnapshot(context)
-                                },
-                                onScan = { vm.scanMiShare(context) },
-                            )
-                        }
-                        item(key = "filter_$page") {
-                            FilterCard(
-                                current = vm.filter,
-                                counts = vm.countsPerFilter(),
-                                onSelect = { f: DiffFilter -> vm.applyFilter(f) },
-                            )
-                        }
+                }
 
-                        // ---------- 列表 ----------
-                        if (itemsForPage.isEmpty()) {
-                            item(key = "empty_$page") {
-                                val msg = when {
-                                    (vm.diff?.items?.isEmpty() ?: true) ->
-                                        "两台设备的应用完全一致，没有差异。"
-                                    pageFilter == DiffFilter.Ignored ->
-                                        "还没有忽略任何应用。\n在应用卡片下方点「忽略此机型」或「全部忽略」。"
-                                    else -> "这一分类下没有应用。"
-                                }
-                                Text(
-                                    text = msg,
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 24.dp),
-                                )
-                            }
                         } else {
                             items(
                                 items = itemsForPage,
@@ -512,4 +580,6 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
         }
     }
 }
+
+
 

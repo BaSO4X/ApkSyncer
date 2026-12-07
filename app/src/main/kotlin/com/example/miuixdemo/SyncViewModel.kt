@@ -215,6 +215,30 @@ class SyncViewModel : ViewModel() {
             )
         }
 
+    /**
+     * 一次性算出所有分类的列表。
+     *
+     * 之前在 pager 的 pageContent 里用 remember(ignoreVersion, ...) 现算，
+     * 点忽略时 ignoreVersion 一变，pager 内所有页面同时重建，
+     * 正在显示卡片的动画被打断，表现为「界面只显示一半」的卡死。
+     * 改成在这里统一预算好，界面只读结果。
+     */
+    val allFilterItems: Map<DiffFilter, List<DiffItem>>
+        get() {
+            ignoreVersion
+            val d = diff ?: return emptyMap()
+            val ignoredSet = IgnoreStore.allIgnoredPackages()
+            return DiffFilter.entries.associateWith { f ->
+                ManifestDiff.apply(
+                    items = d.items,
+                    filter = f,
+                    order = sortOrder,
+                    reversed = sortReversed,
+                    ignoredPackages = ignoredSet,
+                )
+            }
+        }
+
     /** 各类计数（用于筛选胶囊） */
     fun countsPerFilter(): Map<DiffFilter, Int> {
         ignoreVersion
@@ -532,6 +556,7 @@ class SyncViewModel : ViewModel() {
         private const val KEY_DEVICE_NAME = "device_name"
     }
 }
+
 
 
 
