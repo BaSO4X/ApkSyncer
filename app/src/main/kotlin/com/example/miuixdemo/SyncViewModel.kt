@@ -46,8 +46,36 @@ class SyncViewModel : ViewModel() {
 
     fun loadDeviceName(context: Context) {
         val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // 手动设置过的名字优先，其次是市场名，最后才退回 Build.MODEL。
         deviceName = sp.getString(KEY_DEVICE_NAME, null)
+            ?: readMarketName()
             ?: (android.os.Build.MODEL ?: "Android")
+    }
+
+    /**
+     * 读系统属性 ro.product.marketname，也就是「Xiaomi 15 Pro」这种面向消费者的机型名。
+     *
+     * Build.MODEL 拿到的是 2410DPN6CC 这种内部代号，界面上不好认，所以优先用市场名。
+     * 这条路走 android.os.SystemProperties 反射：
+     *   - 它是 @hide API，不能直接编进 APK，只能反射调用；
+     *   - 部分 ROM 会按分区隔离，ro.product.marketname 取不到时再试 vendor/odm 两个分区变体；
+     *   - 任何一步失败都静默返回 null，交给调用方降级，不能让读机型名把界面拖崩。
+     */
+    private fun readMarketName(): String? {
+        val keys = listOf(
+            "ro.product.marketname",
+            "ro.product.vendor.marketname",
+            "ro.product.odm.marketname",
+        )
+        for (key in keys) {
+            val value = runCatching {
+                val clazz = Class.forName("android.os.SystemProperties")
+                val get = clazz.getMethod("get", String::class.java)
+                (get.invoke(null, key) as? String)?.trim()
+            }.getOrNull()
+            if (!value.isNullOrBlank()) return value
+        }
+        return null
     }
 
     fun setDeviceName(context: Context, name: String) {
