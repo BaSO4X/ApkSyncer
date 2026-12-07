@@ -193,7 +193,12 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                     top.yukonga.miuix.kmp.basic.DropdownItem(
                         text = o.label,
                         selected = vm.sortOrder == o,
-                        onClick = { vm.applySortOrder(o) },
+                        onClick = {
+                            haptic.performHapticFeedback(
+                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
+                            )
+                            vm.applySortOrder(o)
+                        },
                     )
                 },
             ),
@@ -202,7 +207,12 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                     top.yukonga.miuix.kmp.basic.DropdownItem(
                         text = "倒序",
                         selected = vm.sortReversed,
-                        onClick = { vm.toggleSortReversed() },
+                        onClick = {
+                            haptic.performHapticFeedback(
+                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
+                            )
+                            vm.toggleSortReversed()
+                        },
                     ),
                 ),
             ),
@@ -406,11 +416,24 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                     }
                 }
 
+                // 第二块 backdrop：只录列表，专供玻璃筛选栏采样。
+                //
+                // 为什么必须有两块：
+                //   - topBarBackdrop 录的是「列表 + 头部」，顶栏采样它才拿得到完整画面；
+                //   - 但筛选栏自己也在这块里，它再采样 topBarBackdrop 就是采自己 →
+                //     渲染树成环 → RenderThread 栈溢出闪退。
+                // 所以筛选栏改用这块只含列表的 listBackdrop：它不在其中，不成环。
+                val listBackdrop = rememberMiuixBlurBackdrop()
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .layerBackdrop(topBarBackdrop),
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .layerBackdrop(listBackdrop),
+                    ) {
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier.fillMaxSize(),
@@ -507,6 +530,10 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                             }
                         },
                     )
+                    }
+                    // ↑ 内层 Box（只录列表）到此结束。
+                    // 下面的头部留在外层 Box：它属于 topBarBackdrop，不属于 listBackdrop，
+                    // 所以筛选栏采样 listBackdrop 时不会采到自己。
 
                     // 头部：横向固定，纵向跟随列表上移
                     Column(
@@ -534,7 +561,9 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                             current = vm.filter,
                             counts = vm.countsPerFilter(),
                             onSelect = { f: DiffFilter -> vm.applyFilter(f) },
-                            backdrop = topBarBackdrop,
+                            // 采 listBackdrop（只含列表），不是 topBarBackdrop。
+                            // 筛选栏自己不在 listBackdrop 里，所以不会自采样成环闪退。
+                            backdrop = listBackdrop,
                             style = glassStyle,
                             // 头部还完整露在顶栏下方时给 0：玻璃轨道不画材质，
                             // 只留静止态的胶囊；滚进顶栏下面之后才真正上材质。

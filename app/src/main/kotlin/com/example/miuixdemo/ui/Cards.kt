@@ -453,7 +453,7 @@ fun FilterCard(
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val tabs = remember { DiffFilter.entries.map { it.label } }
 
-    top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow(
+    top.yukonga.miuix.kmp.glass.GlassScrollableTabRow(
         tabs = tabs,
         selectedIndex = DiffFilter.entries.indexOf(current).coerceAtLeast(0),
         onSelect = { index ->
@@ -471,6 +471,7 @@ fun FilterCard(
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .padding(bottom = 8.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp),
         style = style,
         surfaceAlpha = surfaceAlpha,
     )
