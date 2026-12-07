@@ -303,10 +303,6 @@ class SyncViewModel : ViewModel() {
         sortReversed = !sortReversed
     }
 
-    fun setSortReversed(reversed: Boolean) {
-        sortReversed = reversed
-    }
-
     fun compareWith(context: Context, file: SharedFile) {
         viewModelScope.launch {
             // 不写 statusText：读取很快，界面应保持原样直到切换完成，
@@ -500,6 +496,7 @@ class SyncViewModel : ViewModel() {
         private const val KEY_DEVICE_NAME = "device_name"
     }
 }
+
 
 
 
