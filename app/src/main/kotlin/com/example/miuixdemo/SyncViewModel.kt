@@ -473,13 +473,17 @@ class SyncViewModel : ViewModel() {
                 errorText = null
                 statusText = ""
 
-                // 拆分包要带上全部分片，否则装不上
+                // 拆分包要带上全部分片，否则装不上。
+                // 同时把显示名与版本名带上，用于「显示名_版本名.apk/.apks」的文件命名。
                 val targets = packageNames.mapNotNull { pkg ->
                     apps.firstOrNull { it.packageName == pkg }?.let { app ->
-                        val exportable = app.allApkPaths.filter { p ->
-                            java.io.File(p).let { it.exists() && it.canRead() }
-                        }
-                        if (exportable.isEmpty()) null else pkg to exportable
+                        val target = ApkPacker.Target(
+                            label = app.label,
+                            versionName = app.versionName,
+                            basePath = app.apkPath,
+                            splits = app.splitEntries,
+                        )
+                        if (target.existingFiles().isEmpty()) null else target
                     }
                 }
                 if (targets.isEmpty()) {

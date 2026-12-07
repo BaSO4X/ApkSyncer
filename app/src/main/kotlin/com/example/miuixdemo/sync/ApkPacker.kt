@@ -5,24 +5,35 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import java.io.File
 import java.util.zip.CRC32
-import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
- * 把一批 APK 打成 zip，然后调用系统分享发出去。
+ * 打包导出 APK / APKS，然后调用系统分享。
  *
- * 支持 APKS（拆分安装）：一个应用的 base + 所有 split 分片都会放进同一个子目录，
- * 结构如下，这样对方解压后用 `pm install-multiple` 或系统安装器都能识别：
+ * 输出结构（与系统「应用分享」产出的格式一致）：
  *
- *   包名/
+ *   外层 zip（多个应用共用的容器）
+ *     ├── Miuix_1.1.0.fd606f8c.apk          <- 单 APK 应用
+ *     └── 小米服务框架_7.6.12-C.apks         <- 拆分应用打成一个 .apks
+ *
+ * 命名统一是「显示名_版本名.扩展名」，显示名里不适合做文件名的字符会被替换。
+ *
+ * .apks 内部（就是标准的 APKS 容器，所有条目在根级，不能套子目录）：
  *     base.apk
+ *     split_atom.apk
  *     split_config.arm64_v8a.apk
- *     split_config.xxhdpi.apk
+ *     split_config.xxxhdpi.apk
+ *     ...
+ * 文件名必须是 PackageInfo.splitNames 里的**真实 split 名**，
+ * 写成 split_1.apk / split_2.apk 这种顺序编号系统安装器认不出来。
+ *
+ * 压缩策略：外层和 .apks 都用 STORED（不压缩）。
+ * APK 本身已是 zip，再压收益极低却要多花几倍时间，这里优先速度。
  */
 object ApkPacker {
 
-    /** 单次打包的体积上限：2 GB。超过就不打，避免把存储写满。 */
+    /** 单次打包的体积上限：10 GB。超过就不打，避免把存储写满。 */
     const val MAX_TOTAL_BYTES: Long = 10L * 1024 * 1024 * 1024
 
     sealed class PackResult {
@@ -32,17 +43,49 @@ object ApkPacker {
     }
 
     /**
-     * @param targets 每一项是 (包名, 该应用的全部 APK 路径)
+     * 一个待打包应用。
+     *
+     * @param label 桌面显示名，用作文件名前缀
+     * @param versionName 版本名，用作文件名后缀
+     * @param basePath base APK 路径（可能为 null，极少数只有分片的异常情况）
+     * @param splits 分片列表，(split 名, 文件路径)。split 名取自 PackageInfo.splitNames，
+     *               必须和 APK 内的 split 名字一致，否则安装器会拒绝。
+     */
+    data class Target(
+        val label: String,
+        val versionName: String?,
+        val basePath: String?,
+        val splits: List<Pair<String, String>>,
+    ) {
+        /** 是否拆分应用（有分片就走 .apks 分支） */
+        val isSplit: Boolean get() = splits.isNotEmpty()
+
+        /** 实际存在的全部文件 */
+        fun existingFiles(): List<File> =
+            (listOfNotNull(basePath) + splits.map { it.second })
+                .map { File(it) }
+                .filter { it.exists() && it.canRead() }
+
+        /** 对外的文件名（不含扩展名）：显示名_版本名 */
+        fun fileStem(): String {
+            val safeLabel = sanitize(label)
+            val ver = versionName?.trim().orEmpty()
+            return if (ver.isEmpty()) safeLabel else "${safeLabel}_${sanitize(ver)}"
+        }
+    }
+
+    /**
+     * @param targets 待打包应用列表
      */
     fun packToZip(
         context: Context,
-        targets: List<Pair<String, List<String>>>,
+        targets: List<Target>,
         onProgress: ((done: Int, total: Int) -> Unit)? = null,
     ): PackResult {
         // 先算总大小，超限直接拒绝，别等写了一半才发现
-        val readable = targets.mapNotNull { (pkg, paths) ->
-            val files = paths.map { File(it) }.filter { it.exists() && it.canRead() }
-            if (files.isEmpty()) null else pkg to files
+        val readable = targets.mapNotNull { t ->
+            val files = t.existingFiles()
+            if (files.isEmpty()) null else t to files
         }
         val totalBytes = readable.sumOf { (_, files) -> files.sumOf { it.length() } }
         val skipped = targets.size - readable.size
@@ -58,42 +101,107 @@ object ApkPacker {
         val zipFile = File(exportDir, "apk-sync-" + System.currentTimeMillis() + ".zip")
         if (zipFile.exists()) zipFile.delete()
 
+        // 进度按「文件数」算：拆分应用整体算 1 项，避免 16 个分片把进度条撑爆
+        val totalItems = readable.size
         var done = 0
-        val totalApks = readable.sumOf { it.second.size }
+        // 同一次导出里可能出现同名应用（不同包但显示名相同），加序号避免互相覆盖
+        val usedNames = mutableSetOf<String>()
 
         ZipOutputStream(zipFile.outputStream().buffered()).use { zos ->
-            // 不压缩（STORED）：APK 本身已经是 zip 压缩格式，再压一遍收益极低
-            // （通常只有 1-2%），但耗时能翻好几倍。这里优先速度。
             zos.setMethod(ZipOutputStream.STORED)
-            zos.setLevel(Deflater.NO_COMPRESSION)
-            readable.forEach { (pkg, files) ->
-                // 每个应用一个子目录，拆分包才能被正确识别
-                val dirPrefix = if (files.size > 1) "$pkg/" else ""
-                files.forEachIndexed { idx, f ->
-                    val entryName = if (dirPrefix.isEmpty()) {
-                        "$pkg.apk"
-                    } else {
-                        // base 放前面，split 依次编号
-                        dirPrefix + if (idx == 0) "base.apk" else "split_$idx.apk"
-                    }
-                    // STORED 模式要求 entry 预先带上 size / compressedSize / crc
-                    val entry = ZipEntry(entryName).apply {
-                        method = ZipEntry.STORED
-                        size = f.length()
-                        compressedSize = f.length()
-                        crc = crc32Of(f)
-                    }
-                    zos.putNextEntry(entry)
-                    f.inputStream().use { it.copyTo(zos, 256 * 1024) }
-                    zos.closeEntry()
-                    done++
-                    onProgress?.invoke(done, totalApks)
+            readable.forEach { (target, files) ->
+                val entryName = uniqueName(target, usedNames)
+                if (target.isSplit) {
+                    // 拆分应用：先把各个分片打进一个独立的 .apks，再把 .apks 写进外层 zip
+                    val apksBytes = buildApks(target, files)
+                    putStoredBytes(zos, entryName, apksBytes)
+                } else {
+                    // 单 APK 应用：直接放进去，重命名成「显示名_版本名.apk」
+                    val src = files.first()
+                    putStoredFile(zos, entryName, src)
                 }
+                done++
+                onProgress?.invoke(done, totalItems)
             }
         }
-        return PackResult.Success(zipFile, totalApks, skipped)
+
+        val apkCount = readable.sumOf { it.first.existingFiles().size }
+        return PackResult.Success(zipFile, apkCount, skipped)
     }
 
+    /**
+     * 把拆分应用的全部 APK 打成一个标准 .apks。
+     *
+     * 所有条目必须在根级、文件名用真实 split 名：
+     *   base.apk
+     *   split_atom.apk
+     *   split_config.arm64_v8a.apk
+     * 一旦套上子目录或改成 split_1.apk，系统安装器就无法把它们识别成同一个应用。
+     */
+    private fun buildApks(target: Target, files: List<File>): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        ZipOutputStream(out.buffered()).use { apks ->
+            apks.setMethod(ZipOutputStream.STORED)
+
+            // base 在最前，名字固定为 base.apk
+            target.basePath?.let { path ->
+                val f = File(path)
+                if (f.exists() && f.canRead()) putStoredFile(apks, "base.apk", f)
+            }
+
+            // 分片按真实 split 名写入
+            target.splits.forEach { (splitName, path) ->
+                val f = File(path)
+                if (!f.exists() || !f.canRead()) return@forEach
+                // split 名本身已带 split_ 前缀（如 split_config.arm64_v8a），
+                // 补上 .apk 就是最终文件名；万一没有前缀也不重复添加。
+                val cleaned = splitName.substringAfterLast('/').removeSuffix(".apk")
+                val name = if (cleaned.startsWith("split")) "$cleaned.apk" else "split_$cleaned.apk"
+                putStoredFile(apks, name, f)
+            }
+        }
+        return out.toByteArray()
+    }
+
+    /** 生成不重复的条目名 */
+    private fun uniqueName(target: Target, used: MutableSet<String>): String {
+        val stem = target.fileStem().ifBlank { "app" }
+        val ext = if (target.isSplit) ".apks" else ".apk"
+        var candidate = "$stem$ext"
+        var n = 2
+        while (!used.add(candidate)) {
+            candidate = "${stem}($n)$ext"
+            n++
+        }
+        return candidate
+    }
+
+    /** 以 STORED 方式写入一个文件（entry 需要预先给出 size / crc） */
+    private fun putStoredFile(zos: ZipOutputStream, entryName: String, file: File) {
+        val entry = ZipEntry(entryName).apply {
+            method = ZipEntry.STORED
+            size = file.length()
+            compressedSize = file.length()
+            crc = crc32Of(file)
+        }
+        zos.putNextEntry(entry)
+        file.inputStream().use { it.copyTo(zos, 256 * 1024) }
+        zos.closeEntry()
+    }
+
+    /** 以 STORED 方式写入一段内存数据 */
+    private fun putStoredBytes(zos: ZipOutputStream, entryName: String, bytes: ByteArray) {
+        val crc = CRC32().apply { update(bytes) }
+        val entry = ZipEntry(entryName).apply {
+            method = ZipEntry.STORED
+            size = bytes.size.toLong()
+            compressedSize = bytes.size.toLong()
+            this.crc = crc.value
+        }
+        zos.putNextEntry(entry)
+        zos.write(bytes)
+        zos.closeEntry()
+    }
 
     /** 计算文件 CRC32（STORED 模式的 entry 需要） */
     private fun crc32Of(file: File): Long {
@@ -107,6 +215,25 @@ object ApkPacker {
             }
         }
         return crc.value
+    }
+
+    /**
+     * 把显示名 / 版本名里不能出现在文件名中的字符替换掉。
+     *
+     * Windows、Android 的分享面板对下列字符都不友好，统一换成下划线：
+     *   \ / : * ? " < > |  以及控制字符
+     * 版本名里常见的是 "-" 和 "."，这些保留。
+     */
+    private fun sanitize(raw: String): String {
+        val cleaned = raw.trim().map { ch ->
+            when {
+                ch.code < 0x20 -> '_'
+                ch in "\\/:*?\"<>|" -> '_'
+                else -> ch
+            }
+        }.joinToString("")
+        // 避免名字过长导致某些文件系统写入失败
+        return cleaned.take(80).trim().ifBlank { "app" }
     }
 
     /**
@@ -128,10 +255,7 @@ object ApkPacker {
         }
     }
 
-    /**
-     * 清理某个目录下的所有打包产物（用于用户主动清理）。
-     * 会跳过 stillSharing 指定的文件。
-     */
+    /** 清理导出目录下的所有产物（用户主动清理时用） */
     fun cleanAll(context: android.content.Context, except: File? = null) {
         runCatching {
             File(context.cacheDir, "exports").listFiles()?.forEach {
@@ -174,6 +298,3 @@ object ApkPacker {
         context.startActivity(intent)
     }
 }
-
-
-

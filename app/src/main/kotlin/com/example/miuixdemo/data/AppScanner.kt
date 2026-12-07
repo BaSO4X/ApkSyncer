@@ -20,6 +20,15 @@ data class InstalledApp(
     val apkPath: String?,
     /** 拆分包（split APK）的全部路径；非 split 应用为空 */
     val splitApkPaths: List<String>,
+    /**
+     * 拆分包的 (split 名, 路径)。
+     *
+     * split 名必须来自 PackageInfo.splitNames，它是 APK 内部真实的 split 标识
+     * （如 split_config.arm64_v8a）。导出 .apks 时文件名必须用它，
+     * 不能用顺序编号，否则系统安装器无法把这些分片归到同一个应用。
+     * splitNames 可能为 null（老系统 / 非拆分应用），此时降级用文件名。
+     */
+    val splitEntries: List<Pair<String, String>>,
     val isSystem: Boolean,
     val firstInstallTime: Long,
     val lastUpdateTime: Long,
@@ -75,6 +84,16 @@ object AppScanner {
                     ?.toList()
                     ?: emptyList()
 
+                // 真实 split 名（split_config.arm64_v8a 之类）。
+                // splitNames 与 splitSourceDirs 顺序一一对应；
+                // 拿不到名字时退回文件名，至少保证不崩。
+                val splitNames = pi.splitNames ?: emptyArray()
+                val splitEntries = splits.mapIndexed { i, path ->
+                    val name = splitNames.getOrNull(i)
+                        ?: java.io.File(path).name.removeSuffix(".apk")
+                    name to path
+                }
+
                 InstalledApp(
                     packageName = pkg,
                     label = label,
@@ -82,6 +101,7 @@ object AppScanner {
                     versionCode = versionCode,
                     apkPath = appInfo.sourceDir,
                     splitApkPaths = splits,
+                    splitEntries = splitEntries,
                     isSystem = isSystem,
                     firstInstallTime = pi.firstInstallTime,
                     lastUpdateTime = pi.lastUpdateTime,
