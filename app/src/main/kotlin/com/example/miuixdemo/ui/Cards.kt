@@ -273,7 +273,8 @@ fun DiffAppCard(
                         color = MiuixTheme.colorScheme.error,
                     )
                 }
-            }            Spacer(Modifier.width(8.dp))
+            }
+            Spacer(Modifier.width(8.dp))
             Checkbox(
                 state = if (selected) ToggleableState.On else ToggleableState.Off,
                 onClick = null,
@@ -543,6 +544,7 @@ private fun SelectChip(
         )
     }
 }
+
 
 
 
