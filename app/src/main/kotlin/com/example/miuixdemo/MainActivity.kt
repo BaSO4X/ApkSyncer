@@ -9,7 +9,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +37,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,18 +71,22 @@ import androidx.compose.ui.geometry.Rect
 import top.yukonga.miuix.kmp.glass.GlassFloatingActionButton
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassIconDropdownMenu
+import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 // rc05 删掉了 MiuixIcons.Regular / Glass 命名空间，extended 粗图标整体退役，
-// 图标统一走 top.yukonga.miuix.kmp.icon.symbol 下的 MiuixIcons.Symbol.*（VariableSymbol）。
+// 图标统一走 top.yukonga.miuix.kmp.icon.symbol 下的 MiuixIcons.Symbol.*（VariableSymbol），
+// 在 Icon(imageVector = ...) 场景用 .toImageVector() 转成 ImageVector。
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.SelectAll
 import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import top.yukonga.miuix.kmp.symbol.Symbol
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
@@ -132,6 +136,32 @@ class MainActivity : ComponentActivity() {
 }
 
 /**
+ * 顶栏两个按钮的菜单状态 + 锚点。
+ *
+ * 结构与官方 example 里的 MainPageMenuState 一致：锚点和展开状态放一起，
+ * 由 remember 一次性创建，顶栏按钮和页面根部的 GlassIconDropdownMenu 共用同一份。
+ *
+ * 注意锚点必须在同一处创建：glassPopupAnchor 把按钮位置写进 anchor，
+ * GlassIconDropdownMenu 再读它做定位与缩放起点，两边必须是同一个实例。
+ */
+@Stable
+private class TopBarMenuState(
+    val sortAnchor: GlassPopupAnchor,
+    val selectAllAnchor: GlassPopupAnchor,
+) {
+    var showSortMenu by mutableStateOf(false)
+}
+
+@Composable
+private fun rememberTopBarMenuState(): TopBarMenuState {
+    val sortAnchor = rememberGlassPopupAnchor()
+    val selectAllAnchor = rememberGlassPopupAnchor()
+    return remember(sortAnchor, selectAllAnchor) {
+        TopBarMenuState(sortAnchor = sortAnchor, selectAllAnchor = selectAllAnchor)
+    }
+}
+
+/**
  * 主界面。
  *
  * 从上到下：
@@ -156,6 +186,7 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
     // 排序菜单：两个 DropdownEntry（组），组件会在组之间自动画 HorizontalDivider。
     //   第 1 组：应用名 / 包名 / 安装时间 / 更新时间（单选，选中打勾）
     //   第 2 组：倒序（开关）
+    // 选项内容完全照官方 MainPage 的写法组织，只是把「排序字段」换成本项目的 SortOrder。
     val sortEntries = remember(vm.sortOrder, vm.sortReversed) {
         listOf(
             top.yukonga.miuix.kmp.basic.DropdownEntry(
@@ -183,9 +214,9 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
     val dark = isSystemInDarkTheme()
     val glassStyle = GlassDefaults.style(dark)
 
-    // OS4 排序菜单：GlassIconDropdownMenu 要调用方自己持有展开状态和锚点。
-    var sortMenuOpen by remember { mutableStateOf(false) }
-    val sortAnchor = rememberGlassPopupAnchor()
+    // 顶栏两个按钮的菜单状态 + 锚点，集中在一个对象里，
+    // 结构和官方 MainPageMenuState 一致。
+    val menuState = rememberTopBarMenuState()
 
     val horizontalSafeInsets = WindowInsets.safeDrawing
         .only(WindowInsetsSides.Horizontal)
@@ -207,7 +238,11 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
             modifier = Modifier.fillMaxSize(),
             containerColor = com.example.miuixdemo.ui.PageBackground,
             topBar = {
-                MiuixProgressiveAppBarSurface(backdrop = topBarBackdrop) { renderedBackdrop ->
+                MiuixProgressiveAppBarSurface(backdrop = topBarBackdrop) { _ ->
+                    // 顶栏里的 GlassIconButton 不传 backdrop：
+                    // 官方 MainPage 也是这么写的，按钮靠 inheritTopBarMaterial 默认从
+                    // GlassTopAppBar 的 header context 拿 backdrop 和材质，手动传反而会
+                    // 覆盖掉顶栏的按钮几何，这也是之前按钮不悬浮的原因之一。
                     GlassTopAppBar(
                         title = "APK 同步器",
                         // 完全对齐原仓库：backdrop 传 topBarBackdrop，backgroundAlpha 归零
@@ -217,54 +252,37 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                         scrollBehavior = scrollBehavior,
                         style = glassStyle,
                         actions = {
-                            // 只在对比阶段显示排序与全选，应用列表消失时按钮一起消失
+                            // 完全照官方 MainPage 的 actions 结构：
+                            //   两个 GlassIconButton，各自用 glassPopupAnchor(floating = true) 锚定，
+                            //   图标 28dp 并挂 glassPopupAnchorContent。
+                            //   floating = true 是「按钮悬浮」的关键，之前漏了这个参数，
+                            //   所以按钮画的是 OS3 贴边样式。
+                            //   菜单本身不在这里，统一放到外层 BoxScope（见下方 menuState 那段）。
                             if (vm.stage == UiStage.Compared) {
-                                // 排序按钮 —— OS4 Glass 版。
-                                // 旧写法 OverlayIconDropdownMenu 是 OS3 的窗口弹层（白底方角菜单），
-                                // 现在换成 GlassIconDropdownMenu：玻璃材质、从按钮位置缩放展开，
-                                // 需要在同一个 BoxScope 里并手动管理 show 状态 + anchor。
-                                Box {
-                                    GlassIconButton(
-                                        onClick = {
-                                            haptic.performHapticFeedback(
-                                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
-                                            )
-                                            sortMenuOpen = true
-                                        },
-                                        backdrop = renderedBackdrop,
-                                        modifier = Modifier.glassPopupAnchor(
-                                            anchor = sortAnchor,
-                                            cornerRadius = 22.dp,
-                                        ),
-                                    ) {
-                                        Symbol(
-                                            symbol = MiuixIcons.Symbol.Sort1,
-                                            contentDescription = "排序",
-                                            tint = MiuixTheme.colorScheme.onSurface,
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .glassPopupAnchorContent(sortAnchor),
+                                // 排序
+                                GlassIconButton(
+                                    onClick = {
+                                        haptic.performHapticFeedback(
+                                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
                                         )
-                                    }
-                                    GlassIconDropdownMenu(
-                                        show = sortMenuOpen,
-                                        onDismissRequest = { sortMenuOpen = false },
-                                        anchor = sortAnchor,
-                                        anchorContent = {
-                                            Symbol(
-                                                symbol = MiuixIcons.Symbol.Sort1,
-                                                contentDescription = null,
-                                                tint = MiuixTheme.colorScheme.onSurface,
-                                                modifier = Modifier.size(24.dp),
-                                            )
-                                        },
-                                        entries = sortEntries,
-                                        backdrop = renderedBackdrop,
-                                        collapseOnSelection = true,
+                                        menuState.showSortMenu = !menuState.showSortMenu
+                                    },
+                                    modifier = Modifier.glassPopupAnchor(
+                                        anchor = menuState.sortAnchor,
+                                        cornerRadius = GlassTopAppBarDefaults.ButtonSize / 2,
+                                        floating = true,
+                                    ),
+                                ) {
+                                    Icon(
+                                        imageVector = MiuixIcons.Symbol.Sort1.toImageVector(),
+                                        contentDescription = "排序",
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .glassPopupAnchorContent(menuState.sortAnchor),
                                     )
                                 }
-
-                                // 全选 —— OS4 Glass 版，图标换成 Symbol 变量图标。
+                                Spacer(Modifier.width(8.dp))
+                                // 全选：官方这里是「更多」三点，功能换成本项目的全选/取消全选
                                 GlassIconButton(
                                     onClick = {
                                         haptic.performHapticFeedback(
@@ -272,17 +290,22 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                                         )
                                         vm.toggleSelectAllVisible()
                                     },
-                                    backdrop = renderedBackdrop,
+                                    modifier = Modifier.glassPopupAnchor(
+                                        anchor = menuState.selectAllAnchor,
+                                        cornerRadius = GlassTopAppBarDefaults.ButtonSize / 2,
+                                        floating = true,
+                                    ),
                                 ) {
-                                    Symbol(
-                                        symbol = if (vm.allVisibleSelected) {
-                                            MiuixIcons.Symbol.Ok
+                                    Icon(
+                                        imageVector = if (vm.allVisibleSelected) {
+                                            MiuixIcons.Symbol.Ok.toImageVector()
                                         } else {
-                                            MiuixIcons.Symbol.SelectAll
+                                            MiuixIcons.Symbol.SelectAll.toImageVector()
                                         },
                                         contentDescription = if (vm.allVisibleSelected) "取消全选" else "全选",
-                                        tint = MiuixTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(24.dp),
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .glassPopupAnchorContent(menuState.selectAllAnchor),
                                     )
                                 }
                             }
@@ -575,6 +598,27 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                     }
                 }
             }
+        }
+
+        // 玻璃菜单必须放在页面根 BoxScope 里，而不是顶栏内部。
+        // 官方 MainPage 就是这么放的：菜单用窗口坐标定位、要压在页面之上，
+        // 塞进 topBar 的 Row 里会被裁切、也会丢掉锚点缩放动效。
+        if (vm.stage == UiStage.Compared) {
+            GlassIconDropdownMenu(
+                show = menuState.showSortMenu,
+                onDismissRequest = { menuState.showSortMenu = false },
+                anchor = menuState.sortAnchor,
+                anchorContent = {
+                    Icon(
+                        imageVector = MiuixIcons.Symbol.Sort1.toImageVector(),
+                        contentDescription = null,
+                        modifier = Modifier.size(28.dp),
+                    )
+                },
+                entries = sortEntries,
+                backdrop = topBarBackdrop,
+                collapseOnSelection = true,
+            )
         }
     }
 }
