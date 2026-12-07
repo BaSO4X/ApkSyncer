@@ -271,49 +271,54 @@ fun DiffAppCard(
             )
         }
 
-        // 三个忽略按钮（按图片样式：前两个蓝色，最后一个红色）
+        // 忽略操作按钮：
+        //   未忽略 -> 只显示「忽略此机型」「全部忽略」（蓝）
+        //   已忽略 -> 只显示「取消忽略」（红）
+        // 已忽略的条目不再显示两个忽略按钮，那个状态下它们没有意义。
         if (!readOnlyIgnore) {
             Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                IgnoreTextButton(
-                    text = "忽略此机型",
-                    color = MiuixTheme.colorScheme.primary,
-                    enabled = remoteDeviceName != null && ignoreKind != IgnoreKind.Global,
-                    onClick = {
-                        haptic.performHapticFeedback(
-                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
-                        )
-                        onIgnoreDevice()
-                    },
-                )
-                IgnoreTextButton(
-                    text = "全部忽略",
-                    color = MiuixTheme.colorScheme.primary,
-                    enabled = ignoreKind != IgnoreKind.Global,
-                    onClick = {
-                        haptic.performHapticFeedback(
-                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
-                        )
-                        onIgnoreGlobal()
-                    },
-                )
-                IgnoreTextButton(
-                    text = "取消忽略",
-                    color = MiuixTheme.colorScheme.error,
-                    enabled = ignoreKind != IgnoreKind.None,
-                    onClick = {
-                        haptic.performHapticFeedback(
-                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
-                        )
-                        onUnignore()
-                    },
-                )
+                if (ignoreKind == IgnoreKind.None) {
+                    IgnoreTextButton(
+                        text = "忽略此机型",
+                        color = MiuixTheme.colorScheme.primary,
+                        enabled = remoteDeviceName != null,
+                        onClick = {
+                            haptic.performHapticFeedback(
+                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
+                            )
+                            onIgnoreDevice()
+                        },
+                    )
+                    IgnoreTextButton(
+                        text = "全部忽略",
+                        color = MiuixTheme.colorScheme.primary,
+                        enabled = true,
+                        onClick = {
+                            haptic.performHapticFeedback(
+                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
+                            )
+                            onIgnoreGlobal()
+                        },
+                    )
+                } else {
+                    IgnoreTextButton(
+                        text = "取消忽略",
+                        color = MiuixTheme.colorScheme.error,
+                        enabled = true,
+                        onClick = {
+                            haptic.performHapticFeedback(
+                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
+                            )
+                            onUnignore()
+                        },
+                    )
+                }
             }
-        }
-    }
+        }    }
 }
 
 /**
@@ -506,6 +511,7 @@ private fun SelectChip(
         )
     }
 }
+
 
 
 

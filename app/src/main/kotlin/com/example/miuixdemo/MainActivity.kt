@@ -69,14 +69,42 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 class MainActivity : ComponentActivity() {
+
+    /**
+     * 是否刚从分享面板回来。
+     *
+     * 逻辑：调起分享时把 sharing 置 true；回到 onResume 时如果 sharing 为 true，
+     * 说明用户已经处理完分享，这时才清理旧的打包产物（保留最新一个，
+     * 因为分享可能还在后台读取）。
+     */
+    private var sharing = false
+
+    fun markSharing() {
+        sharing = true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             val colors = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
             MiuixTheme(colors = colors) {
-                SyncScreen()
+                SyncScreen(onStartSharing = { markSharing() })
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (sharing) {
+            sharing = false
+            // 延后一点，确保分享目标已经把文件读完
+            window.decorView.postDelayed({
+                com.example.miuixdemo.sync.ApkPacker.clearOldZips(
+                    java.io.File(cacheDir, "exports"),
+                    keepLatest = true,
+                )
+            }, 3_000)
         }
     }
 }
@@ -96,7 +124,7 @@ class MainActivity : ComponentActivity() {
  */
 @SuppressLint("UnusedBoxWithConstraintsScope")
 @Composable
-private fun SyncScreen() {
+private fun SyncScreen(onStartSharing: () -> Unit = {}) {
     val context = LocalContext.current
     val vm: SyncViewModel = viewModel()
 
@@ -172,6 +200,7 @@ private fun SyncScreen() {
                         .padding(bottom = 8.dp),
                     onClick = {
                         if (!vm.packing) {
+                            onStartSharing()
                             haptic.performHapticFeedback(
                                 androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
                             )
@@ -217,7 +246,10 @@ private fun SyncScreen() {
                     SnapshotCard(
                         deviceName = vm.deviceName,
                         sourceDeviceName = vm.diff?.remoteDevice ?: "",
-                        onExport = { vm.exportSnapshot(context) },
+                        onExport = {
+                            onStartSharing()
+                            vm.exportSnapshot(context)
+                        },
                         onScan = { vm.scanMiShare(context) },
                     )
                 }
@@ -329,11 +361,24 @@ private fun SyncScreen() {
                                 ) { item ->
                                     val tagIsLocal = item.kind == DiffKind.OnlyLocal ||
                                         item.kind == DiffKind.LocalNewer
-                                    val tag = when (item.kind) {
-                                        DiffKind.OnlyLocal -> "本机独有"
-                                        DiffKind.OnlyRemote -> "对方独有"
-                                        DiffKind.LocalNewer -> "本机版本更高"
-                                        DiffKind.RemoteNewer -> "对方版本更高"
+                                    // 只有在「全部」分类下才显示版本高低标签。
+                                    // 其他分类本身就是按类型过滤的（比如「本机更新」里
+                                    // 每条必然都是本机更新），再打一次标签是冗余。
+                                    // 「忽略」分类例外：那里需要标明这条原本属于哪类。
+                                    val tag = when {
+                                        vm.filter == DiffFilter.All -> when (item.kind) {
+                                            DiffKind.OnlyLocal -> "本机独有"
+                                            DiffKind.OnlyRemote -> "对方独有"
+                                            DiffKind.LocalNewer -> "本机版本更高"
+                                            DiffKind.RemoteNewer -> "对方版本更高"
+                                        }
+                                        vm.filter == DiffFilter.Ignored -> when (item.kind) {
+                                            DiffKind.OnlyLocal -> "本机独有"
+                                            DiffKind.OnlyRemote -> "对方独有"
+                                            DiffKind.LocalNewer -> "本机版本更高"
+                                            DiffKind.RemoteNewer -> "对方版本更高"
+                                        }
+                                        else -> ""
                                     }
                                     val kind = vm.ignoreKindOf(item.packageName)
                                     DiffAppCard(
@@ -378,6 +423,9 @@ private fun SyncScreen() {
         }
     }
 }
+
+
+
 
 
 

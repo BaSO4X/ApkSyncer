@@ -114,7 +114,8 @@ class SyncViewModel : ViewModel() {
 
     fun scanMiShare(context: Context) {
         viewModelScope.launch {
-            statusText = "正在扫描 MiShare ..."
+            // 不写 statusText：扫描很快，界面保持原样直到结果出来，
+            // 否则会闪一下「正在扫描」的文字
             errorText = null
             try {
                 if (apps.isEmpty()) {
@@ -130,8 +131,8 @@ class SyncViewModel : ViewModel() {
                 packages = all.filter {
                     it.name.endsWith(".apk", true) || it.name.endsWith(".zip", true)
                 }
-                stage = UiStage.Scanned
                 statusText = ""
+                stage = UiStage.Scanned
                 if (manifests.isEmpty()) {
                     errorText = "MiShare 里没有清单文件。让对方在另一台手机上「导出快照」后传过来。"
                 }
