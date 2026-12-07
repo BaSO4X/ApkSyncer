@@ -451,61 +451,6 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                         )
                     }
                 }
-
-                        } else {
-                            items(
-                                items = itemsForPage,
-                                key = { it.packageName + it.kind.name },
-                            ) { item ->
-                                val tagIsLocal = item.kind == DiffKind.OnlyLocal ||
-                                    item.kind == DiffKind.LocalNewer
-                                // 只有「全部」和「忽略」显示分类标签，
-                                // 其他分类本身已按类型过滤，标签是冗余
-                                val tag = when (pageFilter) {
-                                    DiffFilter.All, DiffFilter.Ignored -> when (item.kind) {
-                                        DiffKind.OnlyLocal -> "本机独有"
-                                        DiffKind.OnlyRemote -> "对方独有"
-                                        DiffKind.LocalNewer -> "本机版本更高"
-                                        DiffKind.RemoteNewer -> "对方版本更高"
-                                    }
-                                    else -> ""
-                                }
-                                val kind = vm.ignoreKindOf(item.packageName)
-                                DiffAppCard(
-                                    label = item.label,
-                                    packageName = item.packageName,
-                                    localVersion = item.localVersionText,
-                                    remoteVersion = item.remoteVersionText,
-                                    tagText = tag,
-                                    tagIsLocal = tagIsLocal,
-                                    selected = vm.isSelected(item),
-                                    onToggle = { vm.toggleSelect(item) },
-                                    ignoreKind = kind,
-                                    ignoreDevices = vm.ignoreDevicesOf(item.packageName),
-                                    remoteDeviceName = vm.diff?.remoteDevice,
-                                    onIgnoreGlobal = {
-                                        vm.ignoreGlobally(context, item.packageName)
-                                    },
-                                    onIgnoreDevice = {
-                                        vm.ignoreForCurrentDevice(context, item.packageName)
-                                    },
-                                    onUnignore = {
-                                        vm.unignore(context, item.packageName)
-                                    },
-                                )
-                            }
-                        }
-
-                        item(key = "bottom_$page") {
-                            Spacer(
-                                Modifier
-                                    .height(24.dp)
-                                    .navigationBarsPadding(),
-                            )
-                        }
-                    }
-                },
-            )
             } else {
                 // 未对比阶段：只显示快照卡片 + MiShare 清单文件列表
                 val plainListState = rememberLazyListState()
