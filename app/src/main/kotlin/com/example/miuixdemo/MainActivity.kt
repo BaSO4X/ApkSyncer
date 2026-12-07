@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberOverscrollBounceEffect
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -39,6 +38,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -415,8 +416,6 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier.fillMaxSize(),
-                        // 边界处允许轻微回弹（Bounce），越界会自然弹回
-                        overscrollEffect = rememberOverscrollBounceEffect(),
                         pageContent = { page ->
                             val pageFilter = DiffFilter.entries[page]
                             val itemsForPage = remember(vm.ignoreVersion, vm.diff, vm.sortOrder, vm.sortReversed, page) {
@@ -578,6 +577,7 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
         }
     }
 }
+
 
 
 
