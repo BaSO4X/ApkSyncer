@@ -199,7 +199,7 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                             haptic.performHapticFeedback(
                                 androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
                             )
-                            vm.applySortOrder(o)
+                            vm.applySortOrder(context, o)
                         },
                     )
                 },
@@ -213,7 +213,7 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                             haptic.performHapticFeedback(
                                 androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick,
                             )
-                            vm.toggleSortReversed()
+                            vm.toggleSortReversed(context)
                         },
                     ),
                 ),
@@ -260,6 +260,8 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
     LaunchedEffect(Unit) {
         vm.loadDeviceName(context)
         vm.loadIgnoreRules(context)
+        // 还原上次选的排序字段和倒序开关
+        vm.loadSort(context)
         if (vm.apps.isEmpty()) vm.refreshApps(context)
     }
 

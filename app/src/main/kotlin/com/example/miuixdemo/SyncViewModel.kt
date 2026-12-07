@@ -203,13 +203,38 @@ class SyncViewModel : ViewModel() {
     var filter by mutableStateOf(DiffFilter.All)
         private set
 
-    /** 当前排序 */
-    var sortOrder by mutableStateOf(SortOrder.InstallTime)
+    /** 当前排序。默认按更新时间，用户选过之后会被 rememberSort 从 SP 还原。 */
+    var sortOrder by mutableStateOf(SortOrder.UpdateTime)
         private set
 
     /** 排序是否倒序 */
     var sortReversed by mutableStateOf(false)
         private set
+
+    /**
+     * 从 SharedPreferences 还原上次的排序设置。
+     *
+     * 存的是 enum 的 name 而不是 ordinal：以后往 SortOrder 里加/删字段时，
+     * ordinal 会整体错位，存 name 就不会串。
+     * 存的名字如果已经不存在（比如删掉了「安装时间」），直接回退到默认值。
+     */
+    fun loadSort(context: Context) {
+        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val savedName = sp.getString(KEY_SORT_ORDER, null)
+        sortOrder = savedName
+            ?.let { name -> SortOrder.entries.firstOrNull { it.name == name } }
+            ?: SortOrder.UpdateTime
+        sortReversed = sp.getBoolean(KEY_SORT_REVERSED, false)
+    }
+
+    /** 写回排序设置 */
+    private fun persistSort(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SORT_ORDER, sortOrder.name)
+            .putBoolean(KEY_SORT_REVERSED, sortReversed)
+            .apply()
+    }
 
     /** 已选中的清单（用于顶部显示来源设备） */
     var selectedManifest by mutableStateOf<SharedFile?>(null)
@@ -371,13 +396,16 @@ class SyncViewModel : ViewModel() {
         filter = f
     }
 
-    fun applySortOrder(o: SortOrder) {
+    /** 切换排序字段，并把选择写回 SP，下次启动仍然是这个排序 */
+    fun applySortOrder(context: Context, o: SortOrder) {
         sortOrder = o
+        persistSort(context)
     }
 
-    /** 切换正序 / 倒序 */
-    fun toggleSortReversed() {
+    /** 切换正序 / 倒序，同样持久化 */
+    fun toggleSortReversed(context: Context) {
         sortReversed = !sortReversed
+        persistSort(context)
     }
 
     fun compareWith(context: Context, file: SharedFile) {
@@ -401,11 +429,12 @@ class SyncViewModel : ViewModel() {
                 }
 
                 val result = ManifestDiff.compare(deviceName, apps, remote)
-                // 一次性把状态全部就位，让界面直接切到结果页
+                // 一次性把状态全部就位，让界面直接切到结果页。
+                // 排序不重置：用户选过的排序（含倒序）要一直生效，
+                // 之前这里强制写回 InstallTime，等于每次对比都把选择抹掉。
                 diff = result
                 selectedManifest = file
                 filter = DiffFilter.All
-                sortOrder = SortOrder.InstallTime
                 selectedKeys = emptySet()
                 statusText = ""
                 stage = UiStage.Compared
@@ -586,6 +615,8 @@ class SyncViewModel : ViewModel() {
     companion object {
         private const val PREFS = "apk_sync"
         private const val KEY_DEVICE_NAME = "device_name"
+        private const val KEY_SORT_ORDER = "sort_order"
+        private const val KEY_SORT_REVERSED = "sort_reversed"
     }
 }
 
