@@ -413,30 +413,23 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
 
                 // 切换分类时，新列表继承上一个列表的纵向滚动位置。
                 //
-                // 目的：切过去的一瞬间，头部（快照大卡片 + 筛选栏）停在和切换前
-                // 完全一样的位置，不会因为新列表还在顶部而突然「弹回去」或「弹出来」。
-                // 之后新列表照常跟随手指滚动。
+                // 点筛选栏那条路径已经在 onSelect 里「点击瞬间」搬好了位置，
+                // 这里只负责兜底另一种情况：手指左右滑动切页。
+                // 滑动没有点击事件，只能等落定后再搬。
                 //
-                // 做法：记住上一次落定的页面，页面一变就把「源页」的
-                // firstVisibleItemIndex / firstVisibleItemScrollOffset
-                // 原样搬到「目标页」，用 scrollToItem（无动画）落地，
-                // 保证这一帧就已经在对的位置，看不到跳变。
+                // 用 lastSyncedPage 判断是否重复搬运，避免和 onSelect 打架。
                 LaunchedEffect(pagerState.settledPage) {
                     val to = pagerState.settledPage.coerceIn(0, pageListStates.lastIndex)
                     val from = lastSyncedPage.intValue
                     if (to == from) return@LaunchedEffect
-                    lastSyncedPage.intValue = to
-                    if (from < 0) return@LaunchedEffect
-                    val src = pageListStates[from]
+                    val src = pageListStates[from.coerceIn(0, pageListStates.lastIndex)]
                     val dst = pageListStates[to]
-                    // 源页还在顶部（没滚过）时无需搬运，避免多余的一次滚动。
-                    if (src.firstVisibleItemIndex == 0 && src.firstVisibleItemScrollOffset == 0) {
-                        return@LaunchedEffect
-                    }
-                    dst.scrollToItem(
-                        index = src.firstVisibleItemIndex,
-                        scrollOffset = src.firstVisibleItemScrollOffset,
-                    )
+                    val idx = src.firstVisibleItemIndex
+                    val off = src.firstVisibleItemScrollOffset
+                    lastSyncedPage.intValue = to
+                    // from < 0 表示还没落定过任何页；源页在顶部也无需搬运。
+                    if (from < 0 || (idx == 0 && off == 0)) return@LaunchedEffect
+                    dst.scrollToItem(index = idx, scrollOffset = off)
                 }
 
                 // 每页独立列表状态已提升到 pager 外（函数开头）。
@@ -601,19 +594,47 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                             onScan = { vm.scanMiShare(context) },
                         )
                         FilterCard(
-                            current = vm.filter,
+                            // 选中态直接跟随 pager 的当前页，而不是 vm.filter。
+                            //
+                            // vm.filter 要等 settledPage（落定）才回写，而选中态如果读它，
+                            // 手指横滑的过程中胶囊高亮会「停一下才跳过去」，点按钮切页也会
+                            // 有同样的滞后感。currentPage 在拖动/动画过程中逐帧更新，
+                            // 高亮因此能实时跟上。
+                            //
+                            // 这里只做「读」，不产生任何回写，所以不会和 pager 形成
+                            // 之前那种双向驱动死锁。
+                            current = DiffFilter.entries.getOrNull(pagerState.currentPage)
+                                ?: vm.filter,
                             counts = vm.countsPerFilter(),
                             onSelect = { f: DiffFilter ->
-                                // 点筛选栏：立刻把 pager 滚到目标页，同时同步 filter。
-                                // 这是「动 pager」的唯一入口 —— 只在这里驱动，
-                                // 交给下面的 settledPage 单向回写，形成单一流向。
+                                // 点筛选栏：先把目标页的纵向位置搬到和当前页一致，
+                                // 再启动横向切页动画。
+                                //
+                                // 顺序很重要：如果等 settledPage 落定后再搬（原先的做法），
+                                // 动画已经跑完、新页先按顶部布局过一遍，然后才被拉到正确位置，
+                                // 观感就是「切过去之后卡一小会儿才跳到位」。
+                                // 在点击这一刻就搬，等动画开始时目标页已经在对的位置，
+                                // 整个过程头部纹丝不动。
                                 vm.applyFilter(f)
                                 val target = DiffFilter.entries.indexOf(f)
                                 if (target >= 0 && target != pagerState.settledPage) {
-                                    pagerScope.launch {
-                                        // 动画进行中再点别的标签时，animateScrollToPage
-                                        // 会自然接管并改道到新目标，不需要额外拦截。
-                                        pagerState.animateScrollToPage(target)
+                                    val src = pageListStates[
+                                        pagerState.settledPage.coerceIn(0, pageListStates.lastIndex)
+                                    ]
+                                    val dst = pageListStates[target.coerceIn(0, pageListStates.lastIndex)]
+                                    val idx = src.firstVisibleItemIndex
+                                    val off = src.firstVisibleItemScrollOffset
+                                    if (idx > 0 || off > 0) {
+                                        // scrollToItem 是同步挂起的（无动画），
+                                        // 在这里先 await 完成，再切页。
+                                        pagerScope.launch {
+                                            dst.scrollToItem(index = idx, scrollOffset = off)
+                                            pagerState.animateScrollToPage(target)
+                                        }
+                                    } else {
+                                        pagerScope.launch {
+                                            pagerState.animateScrollToPage(target)
+                                        }
                                     }
                                 }
                             },
