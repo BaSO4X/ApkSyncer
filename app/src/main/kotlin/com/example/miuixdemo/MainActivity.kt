@@ -634,7 +634,8 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
             )
         }
     }
-}\n
+}
+
 /**
  * 头部区块：快照卡 + 筛选栏。
  *
