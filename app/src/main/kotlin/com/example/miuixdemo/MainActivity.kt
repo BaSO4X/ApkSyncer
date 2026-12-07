@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 import com.example.miuixdemo.data.DiffFilter
 import com.example.miuixdemo.data.DiffKind
 import com.example.miuixdemo.data.SortOrder
@@ -385,15 +386,25 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
             if (vm.stage == UiStage.Compared) {
                 // pagerState / pageListStates 已在函数开头创建（顶栏要用它们算 isContentScrolled），
                 // 这里不能再 remember 一次，否则会拿到两个互不相干的实例。
-                LaunchedEffect(pagerState.currentPage) {
-                    val target = DiffFilter.entries.getOrNull(pagerState.currentPage)
+                val pagerScope = androidx.compose.runtime.rememberCoroutineScope()
+                // ⚠️ pager 与 filter 只能单向同步，不能双向互相驱动。
+                //
+                // 之前的写法是两段 LaunchedEffect 互相触发：
+                //   currentPage 变了 -> applyFilter -> filter 变了 -> animateScrollToPage
+                // 点一下筛选栏，onSelect 先改 filter，B 启动滚动动画；
+                // 动画途 currentPage 逐帧变化，又反复触发 A 改 filter，
+                // B 于是被反复打断重启，动画永远走不完 ——
+                // 表现就是页面卡在两页中间，左右内容同时露出来，
+                // 但选中态停在目标那页。log 里没有任何异常，只有正常的
+                // SCROLL_EVENT 和两次 VIBRATE，印证了这只是状态死锁而非崩溃。
+                //
+                // 现在改成单向：pager 是唯一事实来源。
+                //   - 手指拖动 / 点击筛选栏 -> 只让 pager 动；
+                //   - 滚动停下来（settledPage 变化）后，才回写一次 filter。
+                // settledPage 只在落定时变，动画过程中不触发，不会互相打架。
+                LaunchedEffect(pagerState.settledPage) {
+                    val target = DiffFilter.entries.getOrNull(pagerState.settledPage)
                     if (target != null && target != vm.filter) vm.applyFilter(target)
-                }
-                LaunchedEffect(vm.filter) {
-                    val target = DiffFilter.entries.indexOf(vm.filter)
-                    if (target >= 0 && target != pagerState.currentPage) {
-                        pagerState.animateScrollToPage(target)
-                    }
                 }
 
                 // 每页独立列表状态已提升到 pager 外（函数开头）。
@@ -560,7 +571,20 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                         FilterCard(
                             current = vm.filter,
                             counts = vm.countsPerFilter(),
-                            onSelect = { f: DiffFilter -> vm.applyFilter(f) },
+                            onSelect = { f: DiffFilter ->
+                                // 点筛选栏：立刻把 pager 滚到目标页，同时同步 filter。
+                                // 这是「动 pager」的唯一入口 —— 只在这里驱动，
+                                // 交给下面的 settledPage 单向回写，形成单一流向。
+                                vm.applyFilter(f)
+                                val target = DiffFilter.entries.indexOf(f)
+                                if (target >= 0 && target != pagerState.settledPage) {
+                                    pagerScope.launch {
+                                        // 动画进行中再点别的标签时，animateScrollToPage
+                                        // 会自然接管并改道到新目标，不需要额外拦截。
+                                        pagerState.animateScrollToPage(target)
+                                    }
+                                }
+                            },
                             // 采 listBackdrop（只含列表），不是 topBarBackdrop。
                             // 筛选栏自己不在 listBackdrop 里，所以不会自采样成环闪退。
                             backdrop = listBackdrop,
