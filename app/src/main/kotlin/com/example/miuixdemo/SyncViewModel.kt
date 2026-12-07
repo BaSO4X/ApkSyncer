@@ -77,7 +77,7 @@ class SyncViewModel : ViewModel() {
             errorText = null
             try {
                 apps = withContext(Dispatchers.IO) { AppScanner.scan(context, emptySet()) }
-                statusText = "已扫描 ${apps.size} 个应用"
+                statusText = ""
             } catch (t: Throwable) {
                 errorText = "扫描失败：${t.message}"
             } finally {
@@ -483,6 +483,7 @@ class SyncViewModel : ViewModel() {
         private const val KEY_DEVICE_NAME = "device_name"
     }
 }
+
 
 
 

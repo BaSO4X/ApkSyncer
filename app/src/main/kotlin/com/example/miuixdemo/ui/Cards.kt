@@ -230,31 +230,41 @@ fun DiffAppCard(
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = "本机 $localVersion  ·  对方 $remoteVersion",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-                Spacer(Modifier.height(2.dp))
-                // 第一行：分类标签
-                Text(
-                    text = tagText,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = if (tagIsLocal) {
-                        MiuixTheme.colorScheme.primary
-                    } else {
-                        MiuixTheme.colorScheme.error
-                    },
-                )
-                // 第二行：忽略状态
+                // 版本号分两行、左对齐。
+                // 单边独有时只显示存在的那一边，不留空行。
+                val showLocal = localVersion.isNotBlank() && localVersion != "—"
+                val showRemote = remoteVersion.isNotBlank() && remoteVersion != "—"
+                if (showLocal || showRemote) {
+                    Spacer(Modifier.height(3.dp))
+                    if (showLocal) {
+                        VersionLine("本机", localVersion)
+                    }
+                    if (showRemote) {
+                        VersionLine("对方", remoteVersion)
+                    }
+                }
+
+                // 分类标签：为空就完全不占位
+                if (tagText.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = tagText,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = if (tagIsLocal) {
+                            MiuixTheme.colorScheme.primary
+                        } else {
+                            MiuixTheme.colorScheme.error
+                        },
+                    )
+                }
+
+                // 忽略状态
                 if (ignoreKind != IgnoreKind.None) {
+                    Spacer(Modifier.height(2.dp))
                     val desc = when (ignoreKind) {
-                        IgnoreKind.Global -> "已全局忽略（任何机型都不显示）"
-                        IgnoreKind.PerDevice -> buildString {
-                            append("已对机型忽略：")
-                            append(ignoreDevices.joinToString("、"))
-                        }
+                        IgnoreKind.Global -> "全局忽略"
+                        IgnoreKind.PerDevice ->
+                            "已忽略：" + ignoreDevices.joinToString("、")
                         IgnoreKind.None -> ""
                     }
                     Text(
@@ -263,8 +273,7 @@ fun DiffAppCard(
                         color = MiuixTheme.colorScheme.error,
                     )
                 }
-            }
-            Spacer(Modifier.width(8.dp))
+            }            Spacer(Modifier.width(8.dp))
             Checkbox(
                 state = if (selected) ToggleableState.On else ToggleableState.Off,
                 onClick = null,
@@ -318,7 +327,30 @@ fun DiffAppCard(
                     )
                 }
             }
-        }    }
+        }
+    }
+}
+
+/**
+ * 一行版本信息：左侧固定宽度的标签 + 版本号。
+ *
+ * 用固定宽度而不是「本机 / 对方」自然宽度，这样两行能严格左对齐。
+ */
+@Composable
+private fun VersionLine(label: String, version: String) {
+    Row {
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.width(34.dp),
+        )
+        Text(
+            text = version,
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+    }
 }
 
 /**
@@ -511,6 +543,10 @@ private fun SelectChip(
         )
     }
 }
+
+
+
+
 
 
 

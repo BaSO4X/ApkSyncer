@@ -23,7 +23,7 @@ import java.util.zip.ZipOutputStream
 object ApkPacker {
 
     /** 单次打包的体积上限：2 GB。超过就不打，避免把存储写满。 */
-    const val MAX_TOTAL_BYTES: Long = 2L * 1024 * 1024 * 1024
+    const val MAX_TOTAL_BYTES: Long = 10L * 1024 * 1024 * 1024
 
     sealed class PackResult {
         data class Success(val file: File, val apkCount: Int, val skipped: Int) : PackResult()
@@ -174,5 +174,6 @@ object ApkPacker {
         context.startActivity(intent)
     }
 }
+
 
 
