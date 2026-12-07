@@ -610,31 +610,36 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                                 // 点筛选栏：先把目标页的纵向位置搬到和当前页一致，
                                 // 再启动横向切页动画。
                                 //
-                                // 顺序很重要：如果等 settledPage 落定后再搬（原先的做法），
-                                // 动画已经跑完、新页先按顶部布局过一遍，然后才被拉到正确位置，
-                                // 观感就是「切过去之后卡一小会儿才跳到位」。
-                                // 在点击这一刻就搬，等动画开始时目标页已经在对的位置，
-                                // 整个过程头部纹丝不动。
+                                // ⚠️ 这两步不能串在同一个 launch 里 await。
+                                // scrollToItem 会先让目标页完成一次布局（项目多时可能
+                                // 花掉几百毫秒），如果等它返回再 animateScrollToPage，
+                                // 点击响应就会明显发迟，看起来像「点不进去」。
+                                // 现在用两个独立 launch：
+                                //   一个只负责搬位置，
+                                //   一个立刻开始横向动画，
+                                // 横向动画不被列表布局阻塞，点下去马上有反馈。
                                 vm.applyFilter(f)
                                 val target = DiffFilter.entries.indexOf(f)
-                                if (target >= 0 && target != pagerState.settledPage) {
+                                // 不再用 `target != settledPage` 做守卫。
+                                // 动画进行中 settledPage 还停在旧页，导致「点回原来那页」
+                                // 或「动画途中改点别的页」被静默吞掉，表现就是点了没反应。
+                                // 这里只在目标确实不同于当前落定页时才搬位置，
+                                // 横向滚动本身交给 animateScrollToPage 自己判断，
+                                // 它内部对「已经在目标页」是安全的 no-op。
+                                if (target >= 0) {
                                     val src = pageListStates[
                                         pagerState.settledPage.coerceIn(0, pageListStates.lastIndex)
                                     ]
                                     val dst = pageListStates[target.coerceIn(0, pageListStates.lastIndex)]
                                     val idx = src.firstVisibleItemIndex
                                     val off = src.firstVisibleItemScrollOffset
-                                    if (idx > 0 || off > 0) {
-                                        // scrollToItem 是同步挂起的（无动画），
-                                        // 在这里先 await 完成，再切页。
+                                    if (target != pagerState.settledPage && (idx > 0 || off > 0)) {
                                         pagerScope.launch {
                                             dst.scrollToItem(index = idx, scrollOffset = off)
-                                            pagerState.animateScrollToPage(target)
                                         }
-                                    } else {
-                                        pagerScope.launch {
-                                            pagerState.animateScrollToPage(target)
-                                        }
+                                    }
+                                    pagerScope.launch {
+                                        pagerState.animateScrollToPage(target)
                                     }
                                 }
                             },
