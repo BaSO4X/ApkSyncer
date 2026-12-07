@@ -347,7 +347,12 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                                 contentPadding = PaddingValues(
                                     start = horizontalSafeInsets.calculateStartPadding(layoutDirection),
                                     end = horizontalSafeInsets.calculateEndPadding(layoutDirection),
-                                    top = paddingValues.calculateTopPadding() + headHeightDp,
+                                    // headHeightPx 是在下面那个头部 Column 上量的，
+                                    // 那个 Column 自己已经带了 padding(top = 顶栏高度)，
+                                    // 所以这里只能加 headHeightDp。
+                                    // 之前写成「顶栏高度 + headHeightDp」，顶栏高度被算了两次，
+                                    // 列表整体被顶下去一大截，就是截图里那块大空白。
+                                    top = headHeightDp,
                                     bottom = paddingValues.calculateBottomPadding() + 96.dp,
                                 ),
                                 overscrollEffect = null,

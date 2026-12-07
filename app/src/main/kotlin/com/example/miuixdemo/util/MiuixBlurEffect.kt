@@ -21,6 +21,20 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
+ * 顶栏模糊带上叠加的那层底色不透明度。
+ *
+ * 这是「顶栏透不透」的唯一总开关，调它一个就够：
+ *   1.00f -> 完全不透明，等于一块纯白条，什么都透不出来
+ *   0.30f -> 原来的值，磨砂白，下面的列表几乎见不到
+ *   0.10f -> 现在这版，只留一点点底色压住过亮内容，模糊仍在，能看见下面在滚
+ *   0.00f -> 只剩模糊，不加底色；浅色主题下滚动文字发糊、可读性差
+ *
+ * 注意：这只影响「颜色叠加」，不影响模糊本身。
+ * 模糊半径是 progressiveTextureBlur 的 blurRadius，改它才是改「糊不糊」。
+ */
+private const val TopBarBlendAlpha = 0.10f
+
+/**
  * 创建顶栏用的 backdrop。
  *
  * 这里先铺一层 surface 再画内容，保证采样底色不透明、不会出现透明穿透。
@@ -50,7 +64,9 @@ fun MiuixProgressiveAppBarSurface(
     val renderedBackdrop = rememberLayerBackdrop()
     val topInset = WindowInsets.statusBars.getTop(LocalDensity.current)
     val blurColors = BlurColors(
-        blendColors = listOf(BlendColorEntry(MiuixTheme.colorScheme.surface.copy(alpha = 0.3f))),
+        blendColors = listOf(
+            BlendColorEntry(MiuixTheme.colorScheme.surface.copy(alpha = TopBarBlendAlpha)),
+        ),
     )
     Box(modifier = modifier) {
         Box(
