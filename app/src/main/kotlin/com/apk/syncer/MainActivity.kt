@@ -1,4 +1,4 @@
-package com.example.miuixdemo
+package com.apk.syncer
 
 import android.annotation.SuppressLint
 import android.os.Bundle
@@ -52,15 +52,15 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
-import com.example.miuixdemo.data.DiffFilter
-import com.example.miuixdemo.data.DiffKind
-import com.example.miuixdemo.data.SortOrder
-import com.example.miuixdemo.ui.DiffAppCard
-import com.example.miuixdemo.ui.FilterCard
-import com.example.miuixdemo.ui.ManifestFileCard
-import com.example.miuixdemo.ui.SnapshotCard
-import com.example.miuixdemo.util.MiuixProgressiveAppBarSurface
-import com.example.miuixdemo.util.rememberMiuixBlurBackdrop
+import com.apk.syncer.data.DiffFilter
+import com.apk.syncer.data.DiffKind
+import com.apk.syncer.data.SortOrder
+import com.apk.syncer.ui.DiffAppCard
+import com.apk.syncer.ui.FilterCard
+import com.apk.syncer.ui.ManifestFileCard
+import com.apk.syncer.ui.SnapshotCard
+import com.apk.syncer.util.MiuixProgressiveAppBarSurface
+import com.apk.syncer.util.rememberMiuixBlurBackdrop
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -127,7 +127,7 @@ class MainActivity : ComponentActivity() {
             sharing = false
             // 延后一点，确保分享目标已经把文件读完
             window.decorView.postDelayed({
-                com.example.miuixdemo.sync.ApkPacker.clearOldZips(
+                com.apk.syncer.sync.ApkPacker.clearOldZips(
                     java.io.File(cacheDir, "exports"),
                     keepLatest = true,
                 )
@@ -268,7 +268,7 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = com.example.miuixdemo.ui.PageBackground,
+            containerColor = com.apk.syncer.ui.PageBackground,
             topBar = {
                 MiuixProgressiveAppBarSurface(backdrop = topBarBackdrop) { _ ->
                     // 顶栏里的 GlassIconButton 不传 backdrop：
@@ -705,7 +705,7 @@ private fun SyncScreen(onStartSharing: () -> Unit = {}) {
                                     .padding(horizontal = 12.dp),
                                 insideMargin = PaddingValues(16.dp),
                                 colors = CardDefaults.defaultColors(
-                                    color = com.example.miuixdemo.ui.CardBackground,
+                                    color = com.apk.syncer.ui.CardBackground,
                                 ),
                             ) {
                                 Text(

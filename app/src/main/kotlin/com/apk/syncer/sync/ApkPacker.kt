@@ -1,4 +1,4 @@
-package com.example.miuixdemo.sync
+package com.apk.syncer.sync
 
 import android.content.Context
 import android.content.Intent

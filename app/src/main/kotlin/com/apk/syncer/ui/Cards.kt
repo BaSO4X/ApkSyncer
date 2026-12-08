@@ -1,4 +1,4 @@
-package com.example.miuixdemo.ui
+package com.apk.syncer.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -24,8 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.miuixdemo.data.DiffFilter
-import com.example.miuixdemo.data.SortOrder
+import com.apk.syncer.data.DiffFilter
+import com.apk.syncer.data.SortOrder
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -34,7 +34,7 @@ import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.ui.state.ToggleableState
-import com.example.miuixdemo.data.IgnoreKind
+import com.apk.syncer.data.IgnoreKind
 
 /**
  * 页面底色必须是灰的（surface = #F7F7F7），卡片是白的（surfaceContainer = White）。

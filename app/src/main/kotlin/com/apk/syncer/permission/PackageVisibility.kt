@@ -1,4 +1,4 @@
-package com.example.miuixdemo.permission
+package com.apk.syncer.permission
 
 import android.content.Context
 import android.content.pm.PackageManager

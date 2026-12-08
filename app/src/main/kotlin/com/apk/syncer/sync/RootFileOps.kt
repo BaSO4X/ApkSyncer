@@ -1,7 +1,7 @@
-package com.example.miuixdemo.sync
+package com.apk.syncer.sync
 
 import android.content.Context
-import com.example.miuixdemo.data.InstalledApp
+import com.apk.syncer.data.InstalledApp
 import java.io.File
 
 /**
@@ -108,9 +108,19 @@ object RootFileOps {
         runRoot("cp -f '$safeSrc' '$destPath'") ?: return null
         runRoot("chmod 644 '$destPath'") ?: return null
 
-        // 拷出来的文件在 /data/data/<pkg>/cache 下，属主是 root，改回 App uid
-        val pkg = "com.example.miuixdemo"
-        runRoot("chown -R \$(stat -c '%u:%g' /data/data/$pkg/cache) '$destPath'")
+        // 拷出来的文件在 /data/data/<pkg>/cache 下，属主是 root，改回 App uid。
+        //
+        // 包名从 destDir 里推导，不写死常量：debug 构建带 .debug 后缀，
+        // 写死会导致 debug 版 chown 到错误目录、文件仍然读不到。
+        // destDir 形如 /data/data/com.apk.syncer.debug/cache，
+        // 取 /data/data/ 之后的第一个路径段即为真实包名。
+        val pkg = safeDir
+            .substringAfter("/data/data/", "")
+            .substringBefore("/")
+            .takeIf { it.isNotBlank() }
+        if (pkg != null) {
+            runRoot("chown -R \$(stat -c '%u:%g' /data/data/$pkg/cache) '$destPath'")
+        }
 
         return if (File(destPath).canRead()) destPath else null
     }

@@ -1,32 +1,102 @@
-// 工具链版本对齐 MiuiBackGestureHook：AGP 9.5.2 / Kotlin 2.4.21 / Gradle 9.9.2
-// 只保留 UI 相关的 Miuix 依赖，模块（Xposed/LSPlt/native）的东西一概不要。
+import java.util.Base64
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
 
-android {
-    namespace = "com.example.miuixdemo"
+/**
+ * 发布签名配置。
+ *
+ * 密钥库不放在仓库里，来源有两种，按优先级：
+ *   1. SIGNING_KEY_STORE_BASE64 —— CI 用，GitHub Secrets 里的 base64 字符串，
+ *      构建时解码到 build/ 下的临时文件（不在版本库内，构建结束随 workspace 丢弃）；
+ *   2. keystore.properties —— 本地开发用，只在自己机器上存在，反正不会提交。
+ *
+ * 两者都缺失时 release 不带 signingConfig，产出 unsigned APK。
+ * 这样 clone 下来直接 ./gradlew assembleRelease 不会报错，
+ * 但也装不上 —— 正式发布必须走 CI 或自己配好本地密钥。
+ */
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
 
-    // Miuix 0.9.5-beta03 的 AAR 要求 minCompileSdk=37 / minCompileMinorSdk=2
+fun signingValue(envKey: String, propKey: String): String? =
+    System.getenv(envKey)?.takeIf { it.isNotBlank() }
+        ?: keystoreProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
+
+// CI 传的是 base64 内容，先落成文件再交给 signingConfig
+val keystoreBase64 = signingValue("SIGNING_KEY_STORE_BASE64", "storeBase64")
+val decodedKeystore: File? = keystoreBase64?.let { raw ->
+    val out = layout.buildDirectory.file("signing/release.jks").get().asFile
+    out.parentFile.mkdirs()
+    out.writeBytes(Base64.getMimeDecoder().decode(raw))
+    out
+}
+
+val releaseStoreFile: File? = decodedKeystore
+    ?: signingValue("SIGNING_KEY_STORE_FILE", "storeFile")?.let { rootProject.file(it) }
+val releaseStorePassword = signingValue("SIGNING_KEY_STORE_PASSWORD", "storePassword")
+val releaseKeyAlias = signingValue("SIGNING_KEY_ALIAS", "keyAlias")
+val releaseKeyPassword = signingValue("SIGNING_KEY_PASSWORD", "keyPassword")
+val hasReleaseSigning = releaseStoreFile?.exists() == true &&
+    releaseStorePassword != null &&
+    releaseKeyAlias != null &&
+    releaseKeyPassword != null
+
+android {
+    namespace = "com.apk.syncer"
+
+    // Miuix 0.9.5-rc05 的 AAR 要求 minCompileSdk=37 / minCompileMinorSdk=2
     compileSdk = 37
     compileSdkMinor = 2
 
     defaultConfig {
-        applicationId = "com.example.miuixdemo"
+        applicationId = "com.apk.syncer"
         minSdk = 36
         targetSdk = 37
-        versionCode = 3
-        versionName = "3.0"
+        versionCode = 4
+        versionName = "4.0"
     }
 
     buildFeatures {
         compose = true
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                // 关掉 v1（JAR）签名：minSdk 36 不需要它，v2/v3 足够，
+                // 少一个签名块能让 APK 小一点点，也避免旧工具误判。
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            // debug 用默认调试签名，便于本地直接装
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
@@ -60,4 +130,3 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
 }
-

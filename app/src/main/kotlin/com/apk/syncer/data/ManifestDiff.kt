@@ -1,4 +1,4 @@
-package com.example.miuixdemo.data
+package com.apk.syncer.data
 
 /** 差异类型 */
 enum class DiffKind {

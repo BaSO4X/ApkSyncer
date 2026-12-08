@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "APKSync"
+rootProject.name = "ApkSyncer"
 include(":app")

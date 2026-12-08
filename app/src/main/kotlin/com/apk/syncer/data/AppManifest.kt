@@ -1,4 +1,4 @@
-package com.example.miuixdemo.data
+package com.apk.syncer.data
 
 import org.json.JSONArray
 import org.json.JSONObject

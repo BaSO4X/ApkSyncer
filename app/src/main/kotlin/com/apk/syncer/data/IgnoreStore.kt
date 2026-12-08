@@ -1,4 +1,4 @@
-package com.example.miuixdemo.data
+package com.apk.syncer.data
 
 import android.content.Context
 import org.json.JSONArray

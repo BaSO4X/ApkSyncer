@@ -1,66 +1,147 @@
-# miuix-demo
+# ApkSyncer · APK 同步器
 
-一个最小的 Miuix Android Demo：**全部在 GitHub Actions 云端构建**，本地不需要装 Android SDK、Gradle、Kotlin。
+对比两台 Android 设备上安装的应用，找出差异，再把需要的应用打包发给另一台装。
 
-## 这是什么
+基于 [Miuix](https://github.com/compose-miuix-ui/miuix) `0.9.5-rc05` 的 Compose UI，界面走 OS4 玻璃风格。
 
-用 [Miuix](https://github.com/compose-miuix-ui/miuix) `0.9.5-rc04` 做的两个页面小 App：
+---
 
-- **首页**：`SmallTitle` 分组标题 + `Card` 卡片 + `Button` 计数按钮
-- **关于**：纯文本卡片，写着版本信息
-- 底部 `NavigationBar` 两个 item 切换页面，顶部 `SmallTopAppBar` 跟着变标题
-- 明暗主题跟随系统（`ThemeController(ColorSchemeMode.System)`）
+## 它解决什么问题
+
+换机、双机并用、给家人装应用的时候，最麻烦的不是"装应用"，而是搞清楚：
+
+- 这台有、那台没有的是哪些
+- 两边都有但版本不一样的又是哪些
+
+ApkSyncer 的做法是让一台设备导出一份应用清单（JSON），传给另一台，然后在另一台上做对比。
+不需要网络、不需要同一 Wi-Fi、不依赖任何服务端 —— 一份文件就够了。
+
+## 工作流程
+
+```
+设备 A                      设备 B
+  │                           │
+  ├─ 导出快照 → snapshot.json ─┼─ 用互传/蓝牙发过去
+  │                           │
+  │                       扫描快照
+  │                           │
+  │                       自动对比
+  │                           │
+  │                    按分类筛选差异
+  │                    （全部 / 本机更新 / 对方更新 / 本机独有 / 对方独有 / 忽略）
+  │                           │
+  │                    勾选要同步的应用
+  │                           │
+  │ ← 接收 APK/APKS ──── 打包并分享 ─┘
+  │
+安装
+```
+
+## 功能
+
+**差异对比**
+- 六个分类：全部、本机更新、对方更新、本体独有、对方独有、忽略
+- 排序：应用名 / 包名 / 安装时间 / 更新时间，支持倒序，选择会记住
+- 忽略规则：可按机型忽略，也可全局忽略
+
+**导出**
+- 单个应用导出为 `显示名_版本名.apk`
+- 拆分应用（App Bundle 安装的）导出为 `显示名_版本名.apks`，内含 `base.apk` + 真实 split 分片
+- 多个应用一起导出时，外层打成一个 zip 容器，每个应用一个文件
+- 采用 STORED 不压缩：APK 本身已是压缩格式，再压收益极低却很耗时
+
+**其他**
+- 设备名优先读取 `ro.product.marketname`（如「Xiaomi 15 Pro」），而不是 `Build.MODEL` 的内部代号
+- 玻璃材质的顶栏、筛选栏、悬浮按钮
+- root 环境下可静默安装
+
+## 环境要求
+
+| 项 | 要求 |
+|---|---|
+| Android | 16（API 36）及以上 |
+| 权限 | 「所有应用列表」访问权限（`QUERY_ALL_PACKAGES`） |
+| root | 可选。有 root 才能读 MiShare 目录里的清单、以及静默安装 |
+
+## 安装
+
+从 [Releases](../../releases) 下载最新的 `ApkSyncer_x.y.apk` 直接安装。
+
+发布包使用固定的发布密钥签名（v2 + v3），可直接覆盖升级同签名的旧版本。
+
+## 构建
+
+本仓库的 CI 负责所有构建，本地不需要装 Android SDK。
+
+```bash
+# 调试包（可直接装，带 .debug 后缀）
+./gradlew assembleDebug
+
+# 发布包（需要签名配置，见下）
+./gradlew assembleRelease
+```
+
+### 签名
+
+密钥文件**不在仓库里**。CI 通过 GitHub Secrets 注入：
+
+| Secret | 内容 |
+|---|---|
+| `SIGNING_KEY_STORE_BASE64` | 密钥库文件的 base64 |
+| `SIGNING_KEY_STORE_PASSWORD` | 密钥库口令 |
+| `SIGNING_KEY_ALIAS` | 密钥别名 |
+| `SIGNING_KEY_PASSWORD` | 密钥口令 |
+
+构建时脚本把 base64 解码到 `build/signing/release.jks`，只存在于当次构建的工作区。
+
+本地构建 release 时，在仓库根目录放一个 `keystore.properties`（不会提交）：
+
+```properties
+storeFile=/绝对路径/your.jks
+storePassword=xxx
+keyAlias=xxx
+keyPassword=xxx
+```
+
+没有这两者时，`assembleRelease` 仍能跑通，但产物未签名、装不上。
+
+### 发布
+
+打 tag 即触发发布流程：
+
+```bash
+git tag v4.0
+git push origin v4.0
+```
+
+`.github/workflows/release.yml` 会构建签名 APK、用 `apksigner` 校验签名、创建 GitHub Release 并附上产物。
 
 ## 目录结构
 
 ```
-.
-├── .github/workflows/build.yml        # CI：装 SDK + 编译 + 上传 APK
-├── build.gradle.kts                   # 根：只声明插件版本
-├── settings.gradle.kts                # 仓库源 + 模块
-├── gradle.properties
-└── app
-    ├── build.gradle.kts               # 依赖 + compileSdk 37.2
-    └── src/main
-        ├── AndroidManifest.xml
-        ├── res/values/themes.xml
-        └── kotlin/com/example/miuixdemo
-            ├── MainActivity.kt         # 入口，只做 enableEdgeToEdge + setContent
-            └── App.kt                  # 全部 UI 都在这一个文件里
+app/src/main/kotlin/com/apk/syncer/
+├── MainActivity.kt          入口与主界面
+├── SyncViewModel.kt         状态与业务编排
+├── data/
+│   ├── AppScanner.kt        扫描本机应用（含 split 分片真实名）
+│   ├── AppManifest.kt       清单结构与序列化
+│   ├── ManifestDiff.kt      差异计算、过滤、排序
+│   ├── ManifestFile.kt      清单文件读写与分享
+│   └── IgnoreStore.kt       忽略规则持久化
+├── sync/
+│   ├── ApkPacker.kt         打包 APK / APKS
+│   └── RootFileOps.kt       root 文件操作与静默安装
+├── ui/                      卡片与筛选栏组件
+└── util/                    模糊效果、图标缓存、Toast
 ```
 
-**想学的话只看 `App.kt` 一个文件就够了**，177 行，全部 UI 逻辑都在里面。
+## 已知问题
 
-## 拿 APK
+- 应用列表页中，头部（快照卡 + 筛选栏）完全滑出屏幕后，顶栏渐进模糊带的下边缘没有内容可采样，会出现「模糊还在但图像消失」。正在修。
 
-1. 进仓库的 **Actions** 标签
-2. 点最新的 `Build APK` 运行
-3. 页面底部 **Artifacts** 里下载 `miuix-demo-apk.zip`
-4. 解压得到 `app-debug.apk`，传到手机安装（debug 包，需要允许未知来源）
+## 许可证
 
-## 几个必须知道的版本约束
+[Apache License 2.0](LICENSE) © 2026 BaSO4X
 
-| 项 | 值 | 为什么 |
-|---|---|---|
-| `compileSdk` | **37 + minorApiLevel 2** | Miuix 的 AAR 元数据硬要求 `minCompileSdk=37` / `minCompileMinorSdk=2`，写成 37 或 37.2 都会被拒 |
-| AGP | 9.5.3 | 上游 rc04 用的就是它 |
-| Kotlin | 2.5.0 | Miuix rc04 是 Kotlin 2.5.0 编的；AGP 9.5 自带 2.2.10，太低，所以要显式顶版本 |
-| Gradle | 9.9.3 | 上游对齐 |
-| JDK | 21 | 上游对齐 |
-| `minSdk` | 24 | Miuix 核心模块的基线 |
-
-### AGP 9 的两个坑
-
-1. **不能再 apply `org.jetbrains.kotlin.android`**。AGP 9 内置 Kotlin 编译，再应用会直接报
-   `Cannot add extension with name 'kotlin', as there is an extension already registered with that name`。
-   根 `build.gradle.kts` 里写 `apply false` 只是为了把 KGP 版本顶到 2.5.0，不是真的应用它。
-2. **`android.kotlinOptions` 已被删除**。要设 Kotlin 编译选项得用顶层 `kotlin { compilerOptions { ... } }`；
-   本项目直接靠 `compileOptions` 推导 jvmTarget，更省事。
-
-## 和旧版 Miuix 的差异（如果你看过别的教程）
-
-- rc04 起 **`miuix-icons` 被删了**，图标改用 `miuix-icons-symbol`，写法是 `MiuixIcons.Symbol.xxx`
-- `MiuixIcons.Symbol.*` 是 `VariableSymbol` 不是 `ImageVector`；`NavigationBarItem` 只吃 `ImageVector`，
-  所以要 `.toImageVector()` 转一次，并用 `remember` 缓存
-- 没有 `MiuixTheme.typography` / `MiuixTheme.colors`，只有 `MiuixTheme.textStyles` / `MiuixTheme.colorScheme`
-- `Card` 没有 `shape` / `elevation` / `border`，只有 `cornerRadius` / `insideMargin` / `colors`
+第三方依赖的版权与许可证声明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+本项目全部依赖（Miuix、AndroidX、Kotlin、Coroutines、Compose）均为 Apache-2.0。

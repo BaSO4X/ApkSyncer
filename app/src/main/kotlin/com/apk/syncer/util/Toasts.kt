@@ -1,4 +1,4 @@
-package com.example.miuixdemo.util
+package com.apk.syncer.util
 
 import android.content.Context
 import android.widget.Toast
