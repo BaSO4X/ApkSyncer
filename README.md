@@ -2,16 +2,9 @@
 
 对比两台 Android 设备上安装的应用，找出差异，再把需要的应用打包发给另一台装。
 
-基于 [Miuix](https://github.com/compose-miuix-ui/miuix) `0.9.5-rc05` 的 Compose UI，界面走 OS4 玻璃风格。
+基于 [Miuix](https://github.com/compose-miuix-ui/miuix) `0.9.5-rc05` 的 Compose UI
 
 ---
-
-## 它解决什么问题
-
-换机、双机并用、给家人装应用的时候，最麻烦的不是"装应用"，而是搞清楚：
-
-- 这台有、那台没有的是哪些
-- 两边都有但版本不一样的又是哪些
 
 ApkSyncer 的做法是让一台设备导出一份应用清单（JSON），传给另一台，然后在另一台上做对比。
 不需要网络、不需要同一 Wi-Fi、不依赖任何服务端 —— 一份文件就够了。
@@ -81,29 +74,6 @@ ApkSyncer 的做法是让一台设备导出一份应用清单（JSON），传给
 ./gradlew assembleRelease
 ```
 
-### 签名
-
-密钥文件**不在仓库里**。CI 通过 GitHub Secrets 注入：
-
-| Secret | 内容 |
-|---|---|
-| `SIGNING_KEY_STORE_BASE64` | 密钥库文件的 base64 |
-| `SIGNING_KEY_STORE_PASSWORD` | 密钥库口令 |
-| `SIGNING_KEY_ALIAS` | 密钥别名 |
-| `SIGNING_KEY_PASSWORD` | 密钥口令 |
-
-构建时脚本把 base64 解码到 `build/signing/release.jks`，只存在于当次构建的工作区。
-
-本地构建 release 时，在仓库根目录放一个 `keystore.properties`（不会提交）：
-
-```properties
-storeFile=/绝对路径/your.jks
-storePassword=xxx
-keyAlias=xxx
-keyPassword=xxx
-```
-
-没有这两者时，`assembleRelease` 仍能跑通，但产物未签名、装不上。
 
 ### 发布
 
