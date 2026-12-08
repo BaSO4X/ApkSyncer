@@ -57,8 +57,10 @@ android {
         applicationId = "com.apk.syncer"
         minSdk = 36
         targetSdk = 37
-        versionCode = 4
-        versionName = "4.0"
+        // 版本规则：0.1.x，versionCode 从 5 开始递增。
+        // 每次发版两者一起加，versionCode 必须单调递增，否则装不上覆盖包。
+        versionCode = 5
+        versionName = "0.1.0"
     }
 
     buildFeatures {
